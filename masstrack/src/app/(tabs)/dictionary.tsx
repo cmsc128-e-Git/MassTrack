@@ -1,6 +1,6 @@
 
 import { useMemo, useState } from "react";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   Pressable,
   ScrollView,
@@ -65,16 +65,16 @@ const SYMBOLS: DictionaryEntry[] = [
     symbol: "BA",
     name: "Basal area",
     unit: "cm²",
-    description: "The cross-sectional area of a tree trunk at breast height.",
+    description: "The calculator uses diameter in centimetres. A 10 cm trunk has a basal area of 78.54 cm².",
     kind: "Symbols",
-    expression: "BA = π × (D / 2)²",
+    expression: get_formula("basal_area")?.expression,
     usedIn: "Step 4 · Compute",
   },
   {
     id: "AGB",
     symbol: "AGB",
     name: "Above-ground biomass",
-    unit: "kg · calculated output",
+    unit: "kg",
     description: "Above-ground biomass is not currently calculated by MassTrack.",
     kind: "Symbols",
   },
@@ -86,9 +86,11 @@ export default function Dictionary() {
   const c = useColors();
   const router = useRouter();
 
+  const [searchFocused, setSearchFocused] = useState(false);
   const [query, setQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<DictionaryTab>("Symbols");
-  const [expandedId, setExpandedId] = useState<string | null>("AGB");
+  const { category } = useLocalSearchParams<{ category?: string }>();
+  const activeTab = TABS.find((tab) => tab === category) ?? "Symbols";
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // Retrieve the actual registered formula definitions.
   const formulas = useMemo(
@@ -117,8 +119,9 @@ export default function Dictionary() {
         .map((formula) => ({
           id: formula.name,
           symbol: "ƒ",
-          name: formula.name,
-          unit: "Function · numeric output",
+          name: formula.name.replace("_", " "),
+          unit: "cm²",
+          usedIn: "Step 4 · Compute",
           description: formula.description,
           kind: "Formulas" as DictionaryTab,
           expression: formula.expression ?? `${formula.name}(...values)`,
@@ -188,7 +191,7 @@ export default function Dictionary() {
       <View
         style={[
           styles.search,
-          { backgroundColor: c.surface, borderColor: c.border },
+          { backgroundColor: c.surface, borderColor: searchFocused ? c.accent : c.inputBorder, borderWidth: searchFocused ? 2 : 1 },
         ]}
       >
         <SymbolView
@@ -197,6 +200,8 @@ export default function Dictionary() {
           size={20}
         />
         <TextInput
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
           value={query}
           onChangeText={setQuery}
           placeholder="Search symbol or formula"
@@ -232,7 +237,7 @@ export default function Dictionary() {
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               onPress={() => {
-                setActiveTab(tab);
+                router.setParams({ category: tab });
                 setExpandedId(null);
               }}
               style={[
@@ -379,7 +384,7 @@ export default function Dictionary() {
                           ? "add(2, 3, 5) = 10"
                           : entry.formulaName === "average"
                             ? "average(2, 4, 6) = 4"
-                            : "basal_area(10) = 78.54"}
+                            : "10 cm diameter → 78.54 cm²"}
                       </Text>
                     </View>
                   )}

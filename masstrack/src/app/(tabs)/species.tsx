@@ -16,6 +16,7 @@ const icon = (ios: string, android: string) =>
 
 export default function Species() {
   const c = useColors();
+  const [searchFocused, setSearchFocused] = useState(false);
   const [query, setQuery] = useState("");
   const [expandedName, setExpandedName] = useState<string | null>(null);
 
@@ -37,7 +38,7 @@ export default function Species() {
       <View
         style={[
           styles.search,
-          { backgroundColor: c.surface, borderColor: c.border },
+          { backgroundColor: c.surface, borderColor: searchFocused ? c.accent : c.inputBorder, borderWidth: searchFocused ? 2 : 1 },
         ]}
       >
         <SymbolView
@@ -46,6 +47,8 @@ export default function Species() {
           size={20}
         />
         <TextInput
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
           value={query}
           onChangeText={setQuery}
           placeholder="Search species"
