@@ -1,10 +1,14 @@
 {
-  "Platypus": {
-    "desc": "An egg-laying mammal native to eastern Australia.",
-    "traits": [
-      "Egg-laying mammal",
-      "Semi-aquatic",
-      "Venomous spur on the hind foot"
-    ]
+  "Mango (Mangifera indica)": {
+    "desc": "A fruit tree with a dense, rounded crown.",
+    "traits": ["Long, narrow leaves that droop from the twigs", "Fleshy fruit surrounding a single large stone"]
+  },
+  "Narra (Pterocarpus indicus)": {
+    "desc": "A canopy tree in the legume family.",
+    "traits": ["Compound leaves", "Clusters of yellow flowers", "Round, winged seed pods"]
+  },
+  "Talisay (Terminalia catappa)": {
+    "desc": "A tree with spreading branches arranged in tiers.",
+    "traits": ["Broad leaves clustered near twig tips", "Leaves can turn red before falling", "Flattened fruit with a stony core"]
   }
 }
