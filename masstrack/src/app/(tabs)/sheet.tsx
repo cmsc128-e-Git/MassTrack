@@ -1,10 +1,10 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { type ComponentRef, useCallback, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { Button } from "@/components/Button";
 import { get_formula } from "@/dependencies/formulas/registry";
 import { parseMeasure } from "@/projects/measurements";
-import type { Entry, ProjectDocument } from "@/projects/model";
+import type { Entry, ProjectDocument, SurveySite } from "@/projects/model";
 import { calculateSheetSummaries, entryResults } from "@/projects/recompute";
 import { loadActiveProjectId, loadProject, setActiveProjectId, updateEntryMeasurements } from "@/projects/storage";
 import { sortRows, type Cell, type Direction } from "@/sortRows";
@@ -48,6 +48,9 @@ function pickProject(projectId?: string): ProjectDocument | null {
 
 export default function Sheet() {
   const c = useColors();
+  const compact = useWindowDimensions().width < 680;
+  const [grid, setGrid] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const router = useRouter();
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
   const [document, setDocument] = useState<ProjectDocument | null>(null);
@@ -83,6 +86,11 @@ export default function Sheet() {
 
   const { project } = document;
   const entries = project.data_block.entries;
+  const calculations = project.data_block.calculations ?? [];
+  const sites = new Map<string, SurveySite>();
+  for (const batch of calculations) {
+    if (batch.site) for (const id of batch.entry_ids) sites.set(id, batch.site);
+  }
   const results = resultColumns(entries);
   const columns = [...MEASURED_COLUMNS, ...results];
   const summaries = SUMMARIES.filter(({ name }) => project.data_block.organisms.equations.includes(name));
@@ -97,6 +105,12 @@ export default function Sheet() {
   // First tap sorts ascending; tapping the same header again flips the direction.
   const toggleSort = (label: string) =>
     setSort(sort?.label === label && sort.direction === "asc" ? { label, direction: "desc" } : { label, direction: "asc" });
+
+  function editEntry(entry: Entry, index: number) {
+    setFeedback("");
+    setEdit({ id: entry.entry_id, row: index + 1, dbh: String(entry.dbh_cm), height: entry.height_m?.toString() ?? "" });
+    scrollRef.current?.scrollTo({ y: 0 });
+  }
 
   function saveMeasurements() {
     if (!edit) return;
@@ -134,22 +148,56 @@ export default function Sheet() {
       {edit && (
         <View style={styles.editor}>
           <Text style={[styles.projectName, { color: c.text }]}>Edit row {edit.row}</Text>
+          <Text style={{ color: c.muted }}>{siteLabel(sites.get(edit.id))}</Text>
           <Text style={{ color: c.text }}>DBH (cm)</Text>
           <TextInput accessibilityLabel="DBH in centimetres" keyboardType="decimal-pad" value={edit.dbh}
             onChangeText={(dbh) => setEdit({ ...edit, dbh })}
-            style={[styles.editInput, { color: c.text, borderColor: c.border }]} />
+            style={[styles.editInput, { color: c.text, borderColor: c.inputBorder }]} />
           <Text style={{ color: c.text }}>Height (m, optional)</Text>
           <TextInput accessibilityLabel="Optional height in metres" keyboardType="decimal-pad" value={edit.height}
             onChangeText={(height) => setEdit({ ...edit, height })}
-            style={[styles.editInput, { color: c.text, borderColor: c.border }]} />
+            style={[styles.editInput, { color: c.text, borderColor: c.inputBorder }]} />
           <Button title="Save measurements" onPress={saveMeasurements} />
           <Button title="Cancel" onPress={() => { setEdit(null); setFeedback(""); }} />
         </View>
       )}
       {feedback !== "" && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: c.text }]}>{feedback}</Text>}
 
+      {compact && entries.length > 0 && <Button variant="secondary" title={grid ? "Show individual cards" : "Show sortable grid"} onPress={() => setGrid(!grid)} />}
       {entries.length === 0 ? (
         <Text style={[styles.note, { color: c.muted }]}>No entries yet. Measure an individual in Input to add the first row.</Text>
+      ) : compact && !grid ? (
+        <View style={styles.mobileEntries}>
+          {rows.map(({entry, index}) => {
+            const expanded = expandedId === entry.entry_id;
+            const site = sites.get(entry.entry_id);
+            return (
+              <View key={entry.entry_id} style={[styles.mobileEntry, { borderColor: c.border, backgroundColor: c.surface }]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded }}
+                  onPress={() => setExpandedId(expanded ? null : entry.entry_id)}
+                  style={({ pressed }) => [styles.entryBody, { opacity: pressed ? 0.7 : 1 }]}
+                >
+                  <Text style={[styles.calculationTitle, { color: c.text }]}>{index + 1}. {entry.species}</Text>
+                  <View style={styles.metrics}>
+                    <Text style={{ color: c.text }}>DBH {format(entry.dbh_cm)} cm</Text>
+                    <Text style={{ color: c.text }}>Basal area {format(entryResults(entry).basal_area ?? null)} cm²</Text>
+                  </View>
+                  <Text style={{ color: c.accent }}>{expanded ? "Hide details" : "Show details"}</Text>
+                </Pressable>
+                {expanded && (
+                  <View style={styles.entryDetails}>
+                    <Button title={`Edit row ${index + 1}`} onPress={() => editEntry(entry, index)} />
+                    <Text style={{ color: c.text }}>{site ? site.name + " · Plot " + site.plotNumber : "Site not recorded"}</Text>
+                    {site && <Text style={{ color: c.muted }}>{site.location} · {site.samplingMethod}</Text>}
+                    <Text style={{ color: c.muted }}>Height {entry.height_m === null ? "not recorded" : entry.height_m + " m"}</Text>
+                  </View>
+                )}
+              </View>
+            );
+          })}
+        </View>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tableScroll} contentContainerStyle={styles.tableContent}>
           <View style={[styles.table, { borderColor: c.border }]}>
@@ -174,16 +222,7 @@ export default function Sheet() {
                 key={entry.entry_id}
                 role="button"
                 accessibilityLabel={`Edit row ${index + 1}`}
-                onPress={() => {
-                  setFeedback("");
-                  setEdit({
-                    id: entry.entry_id,
-                    row: index + 1,
-                    dbh: String(entry.dbh_cm),
-                    height: entry.height_m?.toString() ?? "",
-                  });
-                  scrollRef.current?.scrollTo({ y: 0 });
-                }}
+                onPress={() => editEntry(entry, index)}
                 style={[styles.row, { backgroundColor: c.surface, borderColor: c.border }]}
               >
                 {columns.map((column, i) => (
@@ -217,6 +256,34 @@ export default function Sheet() {
           <Text key={formula} style={[styles.note, { color: c.muted }]}>* Calculated: {definition.expression}. Read-only; add rows in Input.</Text>
         ) : null;
       })}
+      {calculations.length > 0 && (
+        <View style={styles.calculations}>
+          <Text style={[styles.sectionTitle, { color: c.text }]}>Saved calculations</Text>
+          {calculations.map((calculation) => (
+            <View key={calculation.calculation_id} style={[styles.calculation, { borderColor: c.border }]}>
+              <Text style={[styles.calculationTitle, { color: c.text }]}>
+                {calculation.species} · {calculation.entry_ids.length} {calculation.entry_ids.length === 1 ? "individual" : "individuals"}
+              </Text>
+              <Text style={{ color: c.text }}>{siteLabel(calculation.site)}</Text>
+              {calculation.site && <Text style={{ color: c.muted }}>{calculation.site.location} · {calculation.site.samplingMethod}</Text>}
+              {calculation.equations.map((equation) => {
+                const values = calculation.results[equation] ?? [];
+                const label = equation === "basal_area"
+                  ? "Basal area per individual"
+                  : equation === "average"
+                    ? "Average basal area"
+                    : equation === "add"
+                      ? "Total basal area"
+                      : equation;
+                const value = equation === "basal_area"
+                  ? values.map((result) => result.toFixed(2)).join(", ")
+                  : values[0]?.toFixed(2) ?? "—";
+                return <Text key={equation} style={[styles.calculationResult, { color: c.muted }]}>{label}: {value} cm²</Text>;
+              })}
+            </View>
+          ))}
+        </View>
+      )}
       <View style={styles.primaryAction}>
         <Button title="+ Add entry" onPress={addEntry} />
       </View>
@@ -224,13 +291,27 @@ export default function Sheet() {
   );
 }
 
+function siteLabel(site?: SurveySite) {
+  return site ? site.name + " · Plot " + site.plotNumber : "Site not recorded";
+}
+
 const styles = StyleSheet.create({
+  mobileEntries: { gap: 8 },
+  mobileEntry: { borderWidth: 1, borderRadius: 8 },
+  entryBody: { padding: 14, gap: 8 },
+  entryDetails: { paddingHorizontal: 14, paddingBottom: 14, gap: 4 },
+  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 14 },
   content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 1120, padding: 20, gap: 16, paddingBottom: 32 },
   primaryAction: { width: "100%", maxWidth: 320, alignSelf: "center" },
   editor: { gap: 8, width: "100%", maxWidth: 360 },
   editInput: { minHeight: 48, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12 },
   editCell: { width: 80, minHeight: 48, alignItems: "center", justifyContent: "center", padding: 12 },
   heading: { gap: 2 },
+  calculations: { gap: 10, paddingTop: 8 },
+  sectionTitle: { fontSize: 18, fontWeight: "700" },
+  calculation: { gap: 6, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  calculationTitle: { fontSize: 14, fontWeight: "600" },
+  calculationResult: { fontSize: 13, lineHeight: 18 },
   projectName: { fontSize: 22, fontWeight: "700" },
   // ScrollView grows to fill its parent by default; stop that so the table is only as tall as its rows.
   tableScroll: { flexGrow: 0 },
