@@ -18,7 +18,22 @@ export type Entry = {
   date_created: string;
 };
 
+export type SurveySite = {
+  name: string;
+  location: string;
+  plotNumber: string;
+  samplingMethod: string;
+};
+
+export function isSurveySite(value: unknown): value is SurveySite {
+  if (typeof value !== "object" || value === null) return false;
+  const site = value as Partial<SurveySite>;
+  return typeof site.name === "string" && typeof site.location === "string" &&
+    typeof site.plotNumber === "string" && typeof site.samplingMethod === "string";
+}
+
 export type Calculation = {
+  site?: SurveySite;
   calculation_id: string;
   species: string;
   entry_ids: string[];
