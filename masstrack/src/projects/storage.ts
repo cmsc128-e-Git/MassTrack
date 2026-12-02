@@ -1,5 +1,5 @@
 import { storage } from "@/storage";
-import { withUpdatedTimestamp, type Entry, type Project, type ProjectDocument } from "./model";
+import { isSurveySite, withUpdatedTimestamp, type Entry, type Project, type ProjectDocument } from "./model";
 import { recomputeDataBlock } from "./recompute";
 
 const PROJECT_INDEX_KEY = "masstrack.projects.index";
@@ -191,6 +191,7 @@ function isCalculation(value: unknown): boolean {
   return (
     isRecord(value) &&
     typeof value.calculation_id === "string" &&
+    (value.site === undefined || isSurveySite(value.site)) &&
     typeof value.species === "string" &&
     Array.isArray(value.entry_ids) &&
     value.entry_ids.every((id: unknown) => typeof id === "string") &&
