@@ -1,28 +1,30 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { Tabs } from "expo-router/js-tabs";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button } from "@/components/Button";
+import { SettingsButton } from "@/components/SettingsButton";
 import { calculateEntryResults, calculateGroupResults } from "@/dependencies/formulas/recompute";
 import { parseMeasure } from "@/projects/measurements";
 import { get_formula } from "@/dependencies/formulas/registry";
-import { find_species } from "@/dependencies/species/species";
+import { get_species_info, speciesLabel, useSpeciesCatalog } from "@/dependencies/species/species";
+import { SpeciesName } from "@/components/SpeciesName";
 import { loadInputDraft, saveInputDraft, type InputDraft, type StepIndex } from "@/projects/inputDraft";
 import { createUuid, type Calculation, type Entry, type ProjectDocument } from "@/projects/model";
 import { loadActiveProjectId, loadProject, renameProject, setActiveProjectId, updateProject } from "@/projects/storage";
 import { useColors } from "@/theme";
 
 const icon = (ios: string, android: string) => ({ ios, android, web: android }) as SymbolViewProps["name"];
-const STEPS = ["Site", "Species", "Measure", "Compute", "Review"] as const;
-const STEP_TITLES = ["Site details", "Species selection", "Measurements", "Compute", "Review analysis"];
+const STEPS = ["Site", "Species", "Equations", "Compute", "Review"] as const;
+const STEP_TITLES = ["Site details", "Species and measurements", "Equations", "Compute", "Review analysis"];
 const STEP_HELPERS = [
   "* Required · Identify where the field measurements were collected.",
   "* Required · Select a tree species and enter measurements for each individual.",
   "* Required · Choose the equations for these measurements.",
   "Check the selected equation and calculated result before continuing.",
-  "Confirm every entry before saving the analysis.",
+  "Tap an input to edit it before saving.",
 ];
-const SPECIES = find_species("").map(({ species_name }) => species_name);
 const BASAL_AREA_FORMULA = get_formula("basal_area");
 const FORMULAS = ["basal_area", "average", "add"].map((name) => get_formula(name)).filter(
   (formula) => formula !== undefined,
@@ -33,15 +35,15 @@ const UNITS = ["cm", "m"];
 
 type Issue = { field: string; message: string };
 type IndividualMeasurement = NonNullable<InputDraft["individuals"]>[number];
-type DropdownProps = { label: string; value: string; options: string[]; onChange: (value: string) => void; compact?: boolean; issue?: Issue };
+type DropdownProps = { label: string; value: string; options: string[]; onChange: (value: string) => void; compact?: boolean; issue?: Issue; speciesOptions?: boolean; focus?: boolean };
 
-function Dropdown({ label, value, options, onChange, compact = false, issue }: DropdownProps) {
+function Dropdown({ label, value, options, onChange, compact = false, issue, speciesOptions, focus }: DropdownProps) {
   const c = useColors();
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const trigger = useRef<ComponentRef<typeof View>>(null);
-  const display = value.replace("_", " ") || "Select species";
-  useEffect(() => { if (issue) trigger.current?.focus(); }, [issue]);
+  const display = (speciesOptions ? speciesLabel(value) : value.replace("_", " ")) || `Select ${label.toLowerCase()}`;
+  useEffect(() => { if (issue || focus) trigger.current?.focus(); }, [issue, focus]);
 
   return (
     <View style={compact ? styles.compactDropdown : undefined}>
@@ -56,7 +58,8 @@ function Dropdown({ label, value, options, onChange, compact = false, issue }: D
         onPress={() => setOpen((current) => !current)}
         style={({ pressed }) => [styles.dropdown, compact && styles.dropdownCompact, { backgroundColor: c.surface, borderColor: issue ? c.error : focused || open ? c.accent : c.inputBorder, borderWidth: focused || open ? 2 : 1, opacity: pressed ? 0.75 : 1 }]}
       >
-        <Text numberOfLines={1} style={[styles.dropdownText, { color: c.text }]}>{display}</Text>
+        {speciesOptions && value ? <SpeciesName id={value} numberOfLines={1} style={[styles.dropdownText, { color: c.text }]} /> :
+          <Text numberOfLines={1} style={[styles.dropdownText, { color: c.text }]}>{display}</Text>}
         <SymbolView name={icon(open ? "chevron.up" : "chevron.down", open ? "keyboard_arrow_up" : "keyboard_arrow_down")} tintColor={c.muted} size={18} />
       </Pressable>
       {issue && <Text role="alert" style={{ color: c.error }}>{issue.message}</Text>}
@@ -89,12 +92,13 @@ function Dropdown({ label, value, options, onChange, compact = false, issue }: D
                 <Pressable
                   key={option}
                   accessibilityRole="button"
-                  accessibilityLabel={option.replace("_", " ")}
+                  accessibilityLabel={speciesOptions ? speciesLabel(option) : option.replace("_", " ")}
                   accessibilityState={{ selected: option === value }}
                   onPress={() => { onChange(option); setOpen(false); }}
                   style={({ pressed }) => [styles.menuItem, { backgroundColor: pressed ? c.bg : c.surface }]}
                 >
-                  <Text style={[styles.menuText, { color: c.text }]}>{option.replace("_", " ")}</Text>
+                  {speciesOptions ? <SpeciesName id={option} style={[styles.menuText, { color: c.text }]} /> :
+                    <Text style={[styles.menuText, { color: c.text }]}>{option.replace("_", " ")}</Text>}
                   {option === value && <SymbolView name={icon("checkmark", "check")} tintColor={c.accent} size={18} />}
                 </Pressable>
               ))}
@@ -119,13 +123,14 @@ type TextFieldProps = {
   numeric?: boolean;
   issue?: Issue;
   unitPicker?: ReactNode;
+  focus?: boolean;
 };
 
-function TextField({ label, value, onChangeText, placeholder, numeric, issue, unitPicker }: TextFieldProps) {
+function TextField({ label, value, onChangeText, placeholder, numeric, issue, unitPicker, focus }: TextFieldProps) {
   const c = useColors();
   const ref = useRef<ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
-  useEffect(() => { if (issue) ref.current?.focus(); }, [issue]);
+  useEffect(() => { if (issue || focus) ref.current?.focus(); }, [issue, focus]);
   return (
     <Field label={label}>
       <View style={styles.inputRow}>
@@ -150,9 +155,32 @@ function TextField({ label, value, onChangeText, placeholder, numeric, issue, un
   );
 }
 
-function SummaryRow({ label, value }: { label: string; value: string }) {
+function SummaryRow({ label, value, speciesName = false, onEdit }: {
+  label: string;
+  value: string;
+  speciesName?: boolean;
+  onEdit?: () => void;
+}) {
   const c = useColors();
-  return <View style={styles.summaryRow}><Text style={[styles.summaryLabel, { color: c.muted }]}>{label}</Text><Text style={[styles.summaryValue, { color: c.text }]}>{value}</Text></View>;
+  const valueStyle = [styles.summaryValue, { color: c.text }];
+  const content = (
+    <>
+      <Text style={[styles.summaryLabel, { color: c.muted }]}>{label}</Text>
+      {speciesName ? <SpeciesName id={value} style={valueStyle} /> : <Text style={valueStyle}>{value}</Text>}
+    </>
+  );
+  if (!onEdit) return <View style={styles.summaryRow}>{content}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Edit ${label}: ${speciesName ? speciesLabel(value) : value}`}
+      onPress={onEdit}
+      style={({ pressed }) => [styles.summaryRow, styles.editSummary, { borderColor: c.border, backgroundColor: pressed ? c.bg : c.surface }]}
+    >
+      {content}
+      <SymbolView name={icon("pencil", "edit")} tintColor={c.accent} size={16} />
+    </Pressable>
+  );
 }
 
 export default function Input() {
@@ -182,7 +210,7 @@ function restoreDraft(project: ProjectDocument): FormDraft {
   const saved = loadInputDraft(project.project.project_id);
   const diameter = saved?.measurements.find((item) => item.label === "Diameter at breast height");
   const height = saved?.measurements.find((item) => item.label === "Tree height");
-  const species = saved && SPECIES.includes(saved.species) ? saved.species : "";
+  const species = saved && get_species_info(saved.species) ? saved.species : "";
   const candidates = saved?.equations ?? project.project.data_block.organisms.equations;
   const equations = Array.from(new Set(candidates
     .map((name) => name === BASAL_AREA_FORMULA?.expression ? "basal_area" : name)
@@ -231,6 +259,8 @@ function ProjectInput({ project }: { project: ProjectDocument }) {
   const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
   const [storageError, setStorageError] = useState("");
+  const [draftSaved, setDraftSaved] = useState(() => loadInputDraft(activeProjectId) !== null);
+  const [reviewField, setReviewField] = useState<string>();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const { site, species, individualCount, individuals, equations, step: currentStep } = draft;
   const count = Number(individualCount);
@@ -251,12 +281,16 @@ function ProjectInput({ project }: { project: ProjectDocument }) {
         { label: "Tree height", value: first.height || null, unit: first.heightUnit },
       ] });
       setStorageError("");
+      setDraftSaved(true);
+      return true;
     } catch {
-      setStorageError("Draft could not be saved on this device.");
+      setDraftSaved(false);
+      setStorageError("Draft could not be saved on this device. Retry before leaving.");
+      return false;
     }
   }
 
-  useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [currentStep]);
+  useEffect(() => { if (!reviewField) scroll.current?.scrollTo({ y: 0, animated: false }); }, [currentStep, reviewField]);
 
   function change(update: Partial<FormDraft>) {
     writeDraft({ ...draft, ...update });
@@ -341,30 +375,43 @@ function ProjectInput({ project }: { project: ProjectDocument }) {
   const removedRows = individuals.flatMap((row, i) =>
     i >= count && (row.dbh.trim() || row.height.trim()) ? [i + 1] : []);
 
+  function editReview(step: StepIndex, field: string) {
+    setReviewField(field);
+    change({ step });
+  }
+
+  function saveAndExit() {
+    if (!writeDraft(draft)) return;
+    router.navigate("/");
+  }
+
   function goNext() {
     const invalid = validate();
     if (invalid) return setIssue(invalid);
     if (currentStep === 4) return saveEntry();
+    const nextStep = reviewField ? 4 : (currentStep + 1) as StepIndex;
     if (currentStep === 1) {
       if (removedRows.length && !confirmRemoval) return setConfirmRemoval(true);
-      change({ step: 2, individuals: Array.from({ length: count }, (_, i) => visibleIndividuals[i] ?? emptyIndividual()) });
+      change({ step: nextStep, individuals: Array.from({ length: count }, (_, i) => visibleIndividuals[i] ?? emptyIndividual()) });
     } else {
-      change({ step: (currentStep + 1) as StepIndex });
+      change({ step: nextStep });
     }
+    setReviewField(undefined);
   }
 
   function goBack() {
+    setReviewField(undefined);
     if (currentStep > 0) change({ step: (currentStep - 1) as StepIndex });
   }
 
   function renderStep() {
     switch (currentStep) {
       case 0:
-        return <SiteStep site={site} onChange={(key, value) => change({ site: { ...site, [key]: value } })} issue={issue} />;
+        return <SiteStep site={site} onChange={(key, value) => change({ site: { ...site, [key]: value } })} issue={issue} focus={reviewField} />;
       case 1:
-        return <SpeciesStep species={species} setSpecies={(value) => change({ species: value })}
+        return <SpeciesStep projectId={activeProjectId} species={species} setSpecies={(value) => change({ species: value })}
           individualCount={individualCount} setIndividualCount={(value) => change({ individualCount: value })}
-          issue={issue} individuals={visibleIndividuals}
+          issue={issue} focus={reviewField} individuals={visibleIndividuals}
           onIndividualChange={(index, field, value) => {
             const next = [...visibleIndividuals, ...individuals.slice(visibleIndividuals.length)];
             next[index] = { ...next[index], [field]: value };
@@ -383,15 +430,31 @@ function ProjectInput({ project }: { project: ProjectDocument }) {
       case 3:
         return <ComputeStep species={species} individuals={visibleIndividuals} equations={equations} basalAreas={basalAreas} results={equationResults} />;
       case 4:
-        return <ReviewStep draft={draft} basalAreas={basalAreas} equations={equations} results={equationResults} />;
+        return <ReviewStep draft={draft} individuals={visibleIndividuals} basalAreas={basalAreas} equations={equations} results={equationResults} onEdit={editReview} />;
     }
   }
 
   const backLabel = currentStep === 0 ? "Back" : `Back: ${STEPS[currentStep - 1]}`;
-  const nextLabel = confirmRemoval ? "Discard rows and continue" : currentStep === 4 ? "Save calculation" : `Next: ${STEPS[currentStep + 1]}`;
+  const nextLabel = confirmRemoval ? "Discard rows and continue" : currentStep === 4 ? "Save calculation" : reviewField ? "Return to review" : `Next: ${STEPS[currentStep + 1]}`;
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.screen, { backgroundColor: c.bg }]}>
+      <Tabs.Screen options={{
+        headerLeft: () => (
+          <Pressable accessibilityRole="button" accessibilityLabel="Previous step" onPress={goBack}
+            disabled={currentStep === 0} style={styles.headerBack}>
+            <SymbolView name={icon("chevron.left", "chevron_left")} tintColor={currentStep === 0 ? c.inactive : c.text} size={22} />
+          </Pressable>
+        ),
+        headerRight: () => (
+          <View style={styles.headerActions}>
+            <Pressable accessibilityRole="button" onPress={saveAndExit} style={styles.saveExit}>
+              <Text style={[styles.actionText, { color: c.accent }]}>Save &amp; exit</Text>
+            </Pressable>
+            <SettingsButton />
+          </View>
+        ),
+      }} />
       <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {/* Rename right after creating a project, without going back to Projects. */}
         <View style={[styles.projectContext, { borderColor: c.border }]}>
@@ -441,7 +504,13 @@ function ProjectInput({ project }: { project: ProjectDocument }) {
 
       {/* Sibling of the ScrollView, so it stays pinned while the step scrolls. */}
       <View style={[styles.footer, { backgroundColor: c.bg, borderColor: c.border }]}>
-        {storageError && <Text role="alert" style={[styles.footerMessage, { color: c.error }]}>{storageError}</Text>}
+        {storageError ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Retry saving draft" onPress={() => writeDraft(draft)} style={styles.saveExit}>
+            <Text role="alert" style={[styles.footerMessage, { color: c.error }]}>{storageError} Retry</Text>
+          </Pressable>
+        ) : draftSaved && savedCount === 0 && (
+          <Text accessibilityLiveRegion="polite" style={[styles.footerMessage, { color: c.accent }]}>Draft saved on this device</Text>
+        )}
         {issue?.field === "summary" && <Text role="alert" style={[styles.footerMessage, { color: c.error }]}>{issue.message}</Text>}
         {confirmRemoval && <Text role="alert" style={[styles.footerMessage, { color: c.text }]}>
           Continuing will discard measurements for individuals {removedRows.join(", ")}. Increase the count to keep them.
@@ -460,23 +529,26 @@ function ProjectInput({ project }: { project: ProjectDocument }) {
 }
 
 type SiteStepProps = {
+  focus?: string;
   site: InputDraft["site"];
   onChange: (key: keyof InputDraft["site"], value: string) => void;
   issue?: Issue;
 };
 
-function SiteStep({ site, onChange, issue }: SiteStepProps) {
+function SiteStep({ site, onChange, issue, focus }: SiteStepProps) {
   return (
     <View style={styles.stepContent}>
-      <TextField label="Site name *" value={site.name} onChangeText={(v) => onChange("name", v)} placeholder="e.g. UP Arboretum" issue={issue?.field === "name" ? issue : undefined} />
-      <TextField label="Location *" value={site.location} onChangeText={(v) => onChange("location", v)} placeholder="Municipality, province" issue={issue?.field === "location" ? issue : undefined} />
-      <TextField label="Plot number *" value={site.plotNumber} onChangeText={(v) => onChange("plotNumber", v)} placeholder="e.g. Plot 01" issue={issue?.field === "plotNumber" ? issue : undefined} />
-      <Field label="Sampling method *"><Dropdown label="Sampling method" value={site.samplingMethod} options={SAMPLING_METHODS} onChange={(v) => onChange("samplingMethod", v)} /></Field>
+      <TextField label="Site name *" value={site.name} onChangeText={(v) => onChange("name", v)} placeholder="e.g. UP Arboretum" focus={focus === "name"} issue={issue?.field === "name" ? issue : undefined} />
+      <TextField label="Location *" value={site.location} onChangeText={(v) => onChange("location", v)} placeholder="Municipality, province" focus={focus === "location"} issue={issue?.field === "location" ? issue : undefined} />
+      <TextField label="Plot number *" value={site.plotNumber} onChangeText={(v) => onChange("plotNumber", v)} placeholder="e.g. Plot 01" focus={focus === "plotNumber"} issue={issue?.field === "plotNumber" ? issue : undefined} />
+      <Field label="Sampling method *"><Dropdown label="Sampling method" focus={focus === "samplingMethod"} value={site.samplingMethod} options={SAMPLING_METHODS} onChange={(v) => onChange("samplingMethod", v)} /></Field>
     </View>
   );
 }
 
 type SpeciesStepProps = {
+  projectId: string;
+  focus?: string;
   issue?: Issue;
   species: string;
   setSpecies: (v: string) => void;
@@ -490,23 +562,19 @@ type SpeciesStepProps = {
 function SpeciesStep(props: SpeciesStepProps) {
   const c = useColors();
   const [individualsOpen, setIndividualsOpen] = useState(true);
+  const species = useSpeciesCatalog();
+  const router = useRouter();
   return (
     <View style={styles.stepContent}>
       <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
-        <View style={styles.cardHeading}>
-          <View style={[styles.equationBadge, { backgroundColor: c.bg, borderColor: c.border }]}>
-            <Text style={[styles.badgeText, { color: c.muted }]}>01</Text>
-          </View>
-          <View style={styles.cardTitleBlock}>
-            <Text style={[styles.cardTitle, { color: c.text }]}>Organism</Text>
-            <Text style={[styles.formula, { color: c.muted }]}>Set the species and enter data for each individual.</Text>
-          </View>
-        </View>
-        <View style={[styles.divider, { backgroundColor: c.border }]} />
         <Field label="Species *">
-          <Dropdown label="Species" value={props.species} issue={props.issue?.field === "species" ? props.issue : undefined} options={SPECIES} onChange={props.setSpecies} />
+          <Dropdown label="Species" value={props.species} issue={props.issue?.field === "species" ? props.issue : undefined} options={species.map((item) => item.species_name)} onChange={props.setSpecies} speciesOptions focus={props.focus === "species"} />
         </Field>
+        <Button variant="secondary" title="Add species" onPress={() => router.push({
+          pathname: "/species/[id]", params: { id: "new", fromProject: props.projectId },
+        })} />
         <TextField
+          focus={props.focus === "count"}
           label={`Number of individuals (1–${MAX_INDIVIDUALS}) *`}
           issue={props.issue?.field === "count" ? props.issue : undefined} value={props.individualCount}
           onChangeText={props.setIndividualCount}
@@ -549,6 +617,7 @@ function SpeciesStep(props: SpeciesStepProps) {
                   </View>
                 </View>
                 <MeasurementField
+                  focus={props.focus === `dbh-${index}`}
                   label={`Diameter at breast height (D) · individual ${index + 1} *`}
                   issue={props.issue?.field === "dbh-" + index ? props.issue : undefined}
                   value={individual.dbh}
@@ -557,6 +626,7 @@ function SpeciesStep(props: SpeciesStepProps) {
                   onUnitChange={(value) => props.onIndividualChange(index, "dbhUnit", value)}
                 />
                 <MeasurementField
+                  focus={props.focus === `height-${index}`}
                   label={`Tree height (H) · individual ${index + 1}`}
                   issue={props.issue?.field === "height-" + index ? props.issue : undefined}
                   value={individual.height}
@@ -627,11 +697,11 @@ function MeasureStep(props: MeasureStepProps) {
   );
 }
 
-function MeasurementField({ label, value, onChange, unit, onUnitChange, issue }: {
+function MeasurementField({ label, value, onChange, unit, onUnitChange, issue, focus }: {
   label: string; value: string; onChange: (v: string) => void;
-  unit: string; onUnitChange: (v: string) => void; issue?: Issue;
+  unit: string; onUnitChange: (v: string) => void; issue?: Issue; focus?: boolean;
 }) {
-  return <TextField label={label} value={value} onChangeText={onChange} numeric placeholder="0.0" issue={issue}
+  return <TextField focus={focus} label={label} value={value} onChangeText={onChange} numeric placeholder="0.0" issue={issue}
     unitPicker={<Dropdown label={label.replace(" *", "") + " unit"} value={unit} options={UNITS} onChange={onUnitChange} compact />} />;
 }
 
@@ -639,7 +709,7 @@ function ComputeStep({ species, individuals, equations, basalAreas, results }: {
   const c = useColors();
   return (
     <View style={styles.stepContent}>
-      <SummaryRow label="Species" value={species} />
+      <SummaryRow label="Species" value={species} speciesName />
       {equations.map((name, index) => {
         const formula = get_formula(name);
         const values = results[name] ?? [];
@@ -658,9 +728,44 @@ function ComputeStep({ species, individuals, equations, basalAreas, results }: {
   );
 }
 
-function ReviewStep({ draft, basalAreas, equations, results }: { draft: InputDraft; basalAreas: (number | null)[]; equations: string[]; results: Record<string, number[]> }) {
+function ReviewStep({ draft, individuals, basalAreas, equations, results, onEdit }: {
+  draft: InputDraft;
+  individuals: IndividualMeasurement[];
+  basalAreas: (number | null)[];
+  equations: string[];
+  results: Record<string, number[]>;
+  onEdit: (step: StepIndex, field: string) => void;
+}) {
   const c = useColors();
-  return <View style={styles.stepContent}><ReviewCard title="Site"><SummaryRow label="Site name" value={draft.site.name} /><SummaryRow label="Location" value={draft.site.location} /><SummaryRow label="Plot" value={draft.site.plotNumber} /><SummaryRow label="Method" value={draft.site.samplingMethod} /></ReviewCard><ReviewCard title="Species"><SummaryRow label="Selected species" value={draft.species} /><SummaryRow label="Individuals" value={draft.individualCount} /></ReviewCard><ReviewCard title="Measurements and results">{(draft.individuals ?? []).map((individual, index) => <View key={index} style={styles.individualSummary}><Text style={[styles.cardTitle, { color: c.text }]}>Individual {index + 1}</Text><SummaryRow label="DBH" value={`${individual.dbh} ${individual.dbhUnit}`} /><SummaryRow label="Height" value={individual.height ? `${individual.height} ${individual.heightUnit}` : "Not entered"} /><SummaryRow label="Basal area" value={basalAreas[index] === null ? "—" : `${basalAreas[index]?.toFixed(2)} cm²`} /></View>)}{equations.filter((name) => name !== "basal_area").map((name) => <View key={name} style={[styles.result, { backgroundColor: c.bg, borderColor: c.border }]}><Text style={[styles.resultLabel, { color: c.muted }]}>{name === "average" ? "Average basal area" : "Total basal area"}</Text><Text style={[styles.resultValue, { color: c.text }]}>{results[name]?.[0]?.toFixed(2) ?? "—"} cm²</Text></View>)}</ReviewCard></View>;
+  return (
+    <View style={styles.stepContent}>
+      <ReviewCard title="Site">
+        <SummaryRow label="Site name" value={draft.site.name} onEdit={() => onEdit(0, "name")} />
+        <SummaryRow label="Location" value={draft.site.location} onEdit={() => onEdit(0, "location")} />
+        <SummaryRow label="Plot" value={draft.site.plotNumber} onEdit={() => onEdit(0, "plotNumber")} />
+        <SummaryRow label="Method" value={draft.site.samplingMethod} onEdit={() => onEdit(0, "samplingMethod")} />
+      </ReviewCard>
+      <ReviewCard title="Species and measurements">
+        <SummaryRow label="Selected species" value={draft.species} speciesName onEdit={() => onEdit(1, "species")} />
+        <SummaryRow label="Individuals" value={draft.individualCount} onEdit={() => onEdit(1, "count")} />
+        {individuals.map((individual, index) => (
+          <View key={index} style={styles.individualSummary}>
+            <Text style={[styles.cardTitle, { color: c.text }]}>Individual {index + 1}</Text>
+            <SummaryRow label="DBH" value={`${individual.dbh} ${individual.dbhUnit}`} onEdit={() => onEdit(1, "dbh-" + index)} />
+            <SummaryRow label="Height" value={individual.height ? `${individual.height} ${individual.heightUnit}` : "Not entered"} onEdit={() => onEdit(1, "height-" + index)} />
+            <SummaryRow label="Basal area" value={basalAreas[index] === null ? "—" : `${basalAreas[index]?.toFixed(2)} cm²`} />
+          </View>
+        ))}
+      </ReviewCard>
+      <ReviewCard title="Equations">
+        {equations.map((name) => (
+          <SummaryRow key={name} label={name === "basal_area" ? "Basal area" : name === "average" ? "Average basal area" : "Total basal area"}
+            value={name === "basal_area" ? "Per individual" : `${results[name]?.[0]?.toFixed(2) ?? "—"} cm²`}
+            onEdit={() => onEdit(2, name)} />
+        ))}
+      </ReviewCard>
+    </View>
+  );
 }
 
 function ReviewCard({ title, children }: { title: string; children: ReactNode }) {
@@ -670,7 +775,7 @@ function ReviewCard({ title, children }: { title: string; children: ReactNode })
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 920, padding: 20, paddingBottom: 32, gap: 18 },
+  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 920, padding: 16, paddingBottom: 32, gap: 18 },
   projectContext: { flexDirection: "row", alignItems: "center", gap: 8, borderBottomWidth: 1 },
   projectName: { flex: 1, minHeight: 48, fontSize: 18, fontWeight: "600" },
   renameProjectButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
@@ -713,9 +818,8 @@ const styles = StyleSheet.create({
   numberInput: { flex: 1, height: 48, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, fontSize: 16 },
   note: { borderWidth: 1, borderRadius: 8, padding: 12, gap: 6 },
   noteText: { fontSize: 13, lineHeight: 18 },
-  dictionaryText: { fontSize: 13, fontWeight: "600" },
   addEquation: { minHeight: 48, borderWidth: 1, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  footerMessage: { paddingHorizontal: 20, paddingTop: 8, alignSelf: "center" },
+  footerMessage: { paddingHorizontal: 16, paddingTop: 8, alignSelf: "center" },
   removeButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
   individualScroll: { maxHeight: 420 },
   individualList: { gap: 10, paddingBottom: 2 },
@@ -724,6 +828,10 @@ const styles = StyleSheet.create({
   addIndividual: { minHeight: 48, borderWidth: 1, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   removeText: { fontSize: 13, fontWeight: "600" },
   individualSummary: { gap: 8, paddingVertical: 8 },
+  headerBack: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  headerActions: { flexDirection: "row", alignItems: "center" },
+  saveExit: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16 },
+  editSummary: { minHeight: 48, alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 6 },
   summaryRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 16 },
   summaryLabel: { fontSize: 14, flex: 0.42 },
   summaryValue: { fontSize: 14, fontWeight: "600", textAlign: "right", flex: 0.58 },
@@ -731,7 +839,7 @@ const styles = StyleSheet.create({
   resultLabel: { fontSize: 13, fontWeight: "600" },
   resultValue: { fontSize: 22, fontWeight: "700" },
   footer: { borderTopWidth: StyleSheet.hairlineWidth },
-  actions: { flexDirection: "row", gap: 10, alignSelf: "center", width: "100%", maxWidth: 920, paddingHorizontal: 20, paddingVertical: 12 },
+  actions: { flexDirection: "row", gap: 10, alignSelf: "center", width: "100%", maxWidth: 920, paddingHorizontal: 16, paddingVertical: 12 },
   actionButton: { flex: 1, minHeight: 48, borderWidth: 1, borderRadius: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
   nextButton: { flex: 1.1 },
   actionText: { fontSize: 14, fontWeight: "600", textAlign: "center" },

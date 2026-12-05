@@ -3,6 +3,8 @@ import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { useCallback, useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Modal, useWindowDimensions } from "react-native";
 import { Button } from "@/components/Button";
+import { loadInputDraft } from "@/projects/inputDraft";
+import { speciesLabel, useSpeciesCatalog } from "@/dependencies/species/species";
 import { createProject, type ProjectDocument } from "@/projects/model";
 import {
   loadActiveProjectId,
@@ -20,12 +22,6 @@ const icon = (ios: string, android: string) => ({ ios, android, web: android }) 
 const HOUR = 3_600_000;
 
 const PREVIEW_COUNT = 3;
-const TOOLS = [
-  { label: "View sheet", href: "/sheet" },
-  { label: "Formulas", href: "/dictionary" },
-  { label: "Species", href: "/species" },
-] as const;
-
 const plural = (n: number, word: string) =>
   `${n} ${word === "species" || n === 1 ? word : `${word}s`}`;
 
@@ -67,19 +63,21 @@ export default function Projects() {
     }, []),
   );
 
+  const catalog = useSpeciesCatalog();
   const results = useMemo(() => {
+    const labels = new Map(catalog.map((species) => [species.species_name, speciesLabel(species.species_name)]));
     const q = query.trim().toLowerCase();
     const matches = projects.filter(
       (document) =>
         document.project.name.toLowerCase().includes(q) ||
-        document.project.data_block.entries.some((entry) => entry.species.toLowerCase().includes(q)),
+        document.project.data_block.entries.some((entry) => (labels.get(entry.species) ?? entry.species).toLowerCase().includes(q)),
     );
     return matches.sort((a, b) =>
       sortByName
         ? a.project.name.localeCompare(b.project.name)
         : Date.parse(b.project.date_last_edited) - Date.parse(a.project.date_last_edited),
     );
-  }, [projects, query, sortByName]);
+  }, [catalog, projects, query, sortByName]);
 
   // Searching shows every match; "See all" only applies to the default list.
   const searching = query.trim().length > 0;
@@ -176,6 +174,7 @@ export default function Projects() {
           const id = p.project.project_id;
           const isActive = activeProjectId === id;
           const isEditing = editingId === id;
+          const draft = loadInputDraft(id);
 
           // Text (+ pill). Contains no buttons, so it can sit inside a Pressable or a View.
           const body = (
@@ -198,6 +197,7 @@ export default function Projects() {
                 <Text style={[styles.meta, { color: c.muted }]}>
                   {plural(new Set(p.project.data_block.entries.map((entry) => entry.species)).size, "species")}
                 </Text>
+                {draft && <Text style={[styles.meta, { color: c.accent }]}>Resume draft</Text>}
                 <Text style={[styles.meta, { color: c.muted }]}>
                   edited {formatEdited(Date.parse(p.project.date_last_edited))}
                 </Text>
@@ -236,7 +236,7 @@ export default function Projects() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ selected: isActive }}
-                  accessibilityLabel={`Open ${p.project.name}`}
+                  accessibilityLabel={`${draft ? "Resume draft for" : "Open"} ${p.project.name}`}
                   onPress={() => {
                     setActiveProjectId(id);
                     setActiveProjectIdState(id);
@@ -285,24 +285,6 @@ export default function Projects() {
             </Text>
           </View>
         )}
-
-        <Text style={[styles.section, styles.toolsHeading, { color: c.text }]}>Quick tools</Text>
-        <View style={styles.tools}>
-          {TOOLS.map((t) => (
-            <Pressable
-              key={t.label}
-              accessibilityRole="button"
-              accessibilityLabel={t.label}
-              onPress={() => router.navigate(t.href === "/dictionary" ? { pathname: "/dictionary", params: { category: "Formulas" } } : t.href)}
-              style={({ pressed }) => [
-                styles.tool,
-                { opacity: pressed ? 0.65 : 1 },
-              ]}
-            >
-              <Text style={[styles.toolLabel, { color: c.accent }]}>{t.label}</Text>
-            </Pressable>
-          ))}
-        </View>
 
         <Text style={[styles.meta, { color: c.muted }]}>Saved on this device.</Text>
       </ScrollView>
@@ -360,7 +342,7 @@ export default function Projects() {
 }
 
 const styles = StyleSheet.create({
-  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 1120, padding: 20, gap: 16, paddingBottom: 32 },
+  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 1120, padding: 16, gap: 16, paddingBottom: 32 },
   primaryAction: { width: "100%", maxWidth: 320, alignSelf: "center" },
   search: { flexDirection: "row", alignItems: "center", height: 48, borderWidth: 1, borderRadius: 8, paddingLeft: 12, gap: 8 },
   input: { flex: 1, height: 48, fontSize: 15 },
@@ -382,10 +364,6 @@ const styles = StyleSheet.create({
   meta: { fontSize: 14 },
   empty: { borderRadius: 8, padding: 16, gap: 4 },
   emptyTitle: { fontSize: 16, fontWeight: "600" },
-  toolsHeading: { marginTop: 4 },
-  tools: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  tool: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
-  toolLabel: { fontSize: 14, fontWeight: "600" },
   modalOverlay: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.5)", justifyContent: "center", alignItems: "center", padding: 24 },
   modalContainer: { width: "100%", maxWidth: 360, borderRadius: 16, padding: 20, gap: 12 },
   modalTitle: { fontSize: 19, fontWeight: "600" },
