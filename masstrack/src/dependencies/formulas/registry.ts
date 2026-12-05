@@ -11,7 +11,7 @@ export type FormulaDefinition = {
   expression?: string;
   symbol?: string;
   unit?: string;
-  // Machine-readable dependencies and the Dictionary's display label have separate fields.
+  // Machine-readable dependencies and the Formulas reference label have separate fields.
   inputs: FormulaInputs;
   inputsLabel: string;
   output: string;

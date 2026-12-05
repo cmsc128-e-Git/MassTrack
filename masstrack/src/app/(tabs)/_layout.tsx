@@ -1,9 +1,9 @@
-import { Link } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import { GlassView } from "expo-glass-effect";
 import { SymbolView, type AndroidSymbol, type SFSymbol, type SymbolViewProps } from "expo-symbols";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SettingsButton } from "@/components/SettingsButton";
 import { useColors, useScheme } from "@/theme";
 
 // iOS uses SF Symbols; Android and web use Material Symbols.
@@ -14,21 +14,8 @@ const tabs = [
   { name: "input", title: "Input", icon: icon("square.and.pencil", "edit_note") },
   { name: "sheet", title: "Sheet", icon: icon("tablecells", "table") },
   { name: "species", title: "Species", icon: icon("leaf", "eco") },
-  { name: "dictionary", title: "Dictionary", icon: icon("book.closed", "menu_book") },
+  { name: "dictionary", title: "Formulas", icon: icon("function", "functions") },
 ];
-
-// Opens Settings from every tab header, so it is reachable without going back to Projects.
-function SettingsButton() {
-  const c = useColors();
-
-  return (
-    <Link href="/settings" asChild>
-      <Pressable aria-label="Settings" style={styles.headerButton}>
-        <SymbolView name={icon("gearshape", "settings")} tintColor={c.text} size={24} />
-      </Pressable>
-    </Link>
-  );
-}
 
 export default function TabLayout() {
   const c = useColors();
@@ -86,7 +73,7 @@ export default function TabLayout() {
           options={{
             title,
             headerTitle: name === "input" ? "New analysis" : title,
-            headerRight: SettingsButton,
+            headerRight: () => <SettingsButton />,
             tabBarButton: name === "sheet"
               ? (props) => (
                 <Pressable
@@ -138,5 +125,4 @@ const styles = StyleSheet.create({
   label: { fontSize: 12 },
   glassPill: { position: "absolute", top: 4, borderWidth: 1, borderRadius: 36, overflow: "hidden" },
   sheetButton: { borderRadius: 24, overflow: "hidden" },
-  headerButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center", marginRight: 4 },
 });
