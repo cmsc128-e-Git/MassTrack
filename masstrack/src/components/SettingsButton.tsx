@@ -7,7 +7,7 @@ export function SettingsButton() {
   const c = useColors();
   return (
     <Link href="/settings" asChild>
-      <Pressable aria-label="Settings" style={styles.button}>
+      <Pressable accessibilityRole="button" aria-label="Settings" style={styles.button}>
         <SymbolView name={{ ios: "gearshape", android: "settings", web: "settings" }} tintColor={c.text} size={24} />
       </Pressable>
     </Link>

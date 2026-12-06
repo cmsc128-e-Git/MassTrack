@@ -9,7 +9,10 @@ type SpeciesFields = {
   desc: string;
   traits: string[];
   photo?: string | null;
+  category?: string;
 };
+
+export const SPECIES_CATEGORIES = ["Tree", "Shrub", "Herb", "Grass"] as const;
 
 export type Species = SpeciesFields & {
   // Existing projects and drafts use the original catalog key.
@@ -36,7 +39,11 @@ function readCatalog(): Species[] {
   if (catalog) return catalog;
   try {
     const stored: unknown = JSON.parse(storage.getItemSync(key) ?? "null");
-    if (Array.isArray(stored) && stored.every(isSpecies)) return (catalog = stored);
+    if (Array.isArray(stored) && stored.every(isSpecies)) {
+      // Species bundled after the user last saved still show up.
+      const added = builtIn.filter((entry) => !stored.some((saved) => saved.species_name === entry.species_name));
+      return (catalog = [...stored, ...added]);
+    }
   } catch {
     // The bundled entries are available even if the saved catalog is unreadable.
   }
@@ -49,7 +56,8 @@ function isSpecies(value: unknown): value is Species {
   return typeof record.species_name === "string" && typeof record.commonName === "string" &&
     typeof record.scientificName === "string" && typeof record.desc === "string" &&
     Array.isArray(record.traits) && record.traits.every((trait) => typeof trait === "string") &&
-    (typeof record.photo === "string" || record.photo == null);
+    (typeof record.photo === "string" || record.photo == null) &&
+    (record.category === undefined || typeof record.category === "string");
 }
 
 function subscribe(listener: () => void) {
@@ -120,7 +128,9 @@ export function get_species_info(name: string, desc?: string): Species | undefin
   const entries = readCatalog();
   const species = entries.find((record) => record.species_name === name) ??
     entries.find((record) => normalize(record.species_name) === normalize(name) ||
-      normalize(`${record.commonName} (${record.scientificName})`) === normalize(name));
+      normalize(`${record.commonName} (${record.scientificName})`) === normalize(name)) ??
+    // Projects saved before scientific names were part of the key store just the common name ("Narra").
+    entries.find((record) => normalize(record.commonName) === normalize(name));
   return species && (desc === undefined || normalize(species.desc).includes(normalize(desc))) ? species : undefined;
 }
 

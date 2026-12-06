@@ -1,11 +1,11 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button } from "@/components/Button";
 import { ScientificName } from "@/components/SpeciesName";
 import { SpeciesPhoto } from "@/components/SpeciesPhoto";
-import { saveSpecies, type Species, useSpeciesCatalog } from "@/dependencies/species/species";
+import { saveSpecies, SPECIES_CATEGORIES, type Species, useSpeciesCatalog } from "@/dependencies/species/species";
 import { useColors } from "@/theme";
 
 export default function SpeciesDetail() {
@@ -19,7 +19,7 @@ function Detail({ id, species, fromProject, newlySaved }: { id: string; species?
   const c = useColors();
   const router = useRouter();
   const adding = id === "new";
-  const [form, setForm] = useState<{ commonName: string; scientificName: string; desc: string; traits: string; photo?: string | null }>();
+  const [form, setForm] = useState<{ commonName: string; scientificName: string; desc: string; traits: string; photo?: string | null; category?: string }>();
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(newlySaved);
   const showEditor = adding || form !== undefined;
@@ -104,6 +104,21 @@ function Detail({ id, species, fromProject, newlySaved }: { id: string; species?
                 />
               </View>
             ))}
+            <View style={styles.field}>
+              <Text style={[styles.label, { color: c.text }]}>Category (optional)</Text>
+              <View style={styles.actions}>
+                {SPECIES_CATEGORIES.map((category) => {
+                  const selected = draft.category === category;
+                  return (
+                    <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected }}
+                      onPress={() => setForm({ ...draft, category: selected ? undefined : category })}
+                      style={[styles.chip, { backgroundColor: selected ? c.accent : c.surface, borderColor: selected ? c.accent : c.border }]}>
+                      <Text style={{ color: selected ? c.onAccent : c.muted }}>{category}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
             {error !== "" && <Text role="alert" style={{ color: c.error }}>{error}</Text>}
             <Button title="Save species" onPress={save} />
             <Button title="Cancel" variant="secondary" onPress={adding ? back : () => { setForm(undefined); setError(""); }} />
@@ -114,6 +129,7 @@ function Detail({ id, species, fromProject, newlySaved }: { id: string; species?
             <View style={styles.field}>
               <Text role="heading" style={[styles.title, { color: c.text }]}>{species.commonName}</Text>
               {species.scientificName !== "" && <ScientificName style={[styles.scientific, { color: c.muted }]}>{species.scientificName}</ScientificName>}
+              {species.category && <Text style={[styles.body, { color: c.muted }]}>{species.category}</Text>}
             </View>
             <Text style={[styles.body, { color: c.text }]}>{species.desc || "No description recorded."}</Text>
             {species.traits.length > 0 && (
@@ -148,4 +164,5 @@ const styles = StyleSheet.create({
   input: { minHeight: 48, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, fontSize: 16 },
   multiline: { minHeight: 80, paddingVertical: 10, textAlignVertical: "top" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderWidth: 1, borderRadius: 99 },
 });

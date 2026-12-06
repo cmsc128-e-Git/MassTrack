@@ -4,18 +4,43 @@ import { Linking, StyleSheet, Text, View } from "react-native";
 import { readSpeciesPhoto, type Species } from "@/dependencies/species/species";
 import { useColors } from "@/theme";
 
+const STARR = "Photo by Forest & Kim Starr · CC BY 3.0 · Wikimedia Commons";
+// Credits are also listed in assets/images/species-photo-credits.md.
 const bundled = {
   "Mangifera indica": {
     source: require("../../assets/images/species/mango.jpg"),
     page: "https://commons.wikimedia.org/wiki/File:Starr_080417-4170_Mangifera_indica.jpg",
+    credit: `${STARR} · resized`,
   },
   "Pterocarpus indicus": {
     source: require("../../assets/images/species/narra.jpg"),
     page: "https://commons.wikimedia.org/wiki/File:Starr-090818-4466-Pterocarpus_indicus-leaves_and_seedpods-Kihei-Maui_(24604886059).jpg",
+    credit: `${STARR} · resized`,
   },
   "Terminalia catappa": {
     source: require("../../assets/images/species/talisay.jpg"),
     page: "https://commons.wikimedia.org/wiki/File:Starr_080608-7647_Terminalia_catappa.jpg",
+    credit: `${STARR} · resized`,
+  },
+  "Swietenia macrophylla": {
+    source: require("../../assets/images/species-mahogany.jpg"),
+    page: "https://commons.wikimedia.org/wiki/File:Swietenia_macrophylla_kz01.jpg",
+    credit: "Photo by Krzysztof Ziarnek, Kenraiz · CC BY-SA 4.0 · Wikimedia Commons",
+  },
+  "Gmelina arborea": {
+    source: require("../../assets/images/species-gmelina.jpg"),
+    page: "https://commons.wikimedia.org/wiki/File:Gmelina_Arborea.jpg",
+    credit: "Photo by Abdurrazaq A.F.O · CC BY-SA 4.0 · Wikimedia Commons",
+  },
+  "Falcataria moluccana": {
+    source: require("../../assets/images/species-falcata.jpg"),
+    page: "https://commons.wikimedia.org/wiki/File:Starr_070402-6332_Falcataria_moluccana.jpg",
+    credit: STARR,
+  },
+  "Ornithorhynchus anatinus": {
+    source: require("../../assets/images/species-platypus.jpg"),
+    page: "https://commons.wikimedia.org/wiki/File:Platypus_sighted_in_Broken_River,_Eungella_National_Park,_Queensland.jpg",
+    credit: "Photo by Kimberly Melissa Booth · CC BY-SA 4.0 · Wikimedia Commons",
   },
 };
 
@@ -44,7 +69,7 @@ export function SpeciesPhoto({ species, large = false }: {
       )}
       {large && reference && species.photo === undefined && (
         <Text accessibilityRole="link" onPress={() => { void Linking.openURL(reference.page).catch(() => {}); }} style={[styles.credit, { color: c.muted }]}>
-          Photo by Forest &amp; Kim Starr · CC BY 3.0 · Wikimedia Commons · resized
+          {reference.credit}
         </Text>
       )}
     </View>
