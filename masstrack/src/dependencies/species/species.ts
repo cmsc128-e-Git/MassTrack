@@ -2,13 +2,13 @@ import speciesData from "@/data/species.json";
 
 export type Species = {
   species_name: string;
-  desc: string;
-  traits: string[];
-};
+} & SpeciesRecord;
 
 type SpeciesRecord = {
   desc: string;
   traits: string[];
+  scientific_name?: string;
+  category?: string;
 };
 
 const species: Record<string, SpeciesRecord> = speciesData;
@@ -17,7 +17,7 @@ const normalize = (value: string) => value.trim().toLocaleLowerCase();
 
 const toSpecies = ([speciesName, info]: [string, SpeciesRecord]): Species => ({
   species_name: speciesName,
-  desc: info.desc,
+  ...info,
   traits: [...info.traits],
 });
 
@@ -29,7 +29,9 @@ export function find_species(name: string): Species[] {
   const search = normalize(name);
 
   return Object.entries(species)
-    .filter(([speciesName]) => normalize(speciesName).includes(search))
+    .filter(([speciesName, info]) =>
+      normalize(speciesName).includes(search) || normalize(info.scientific_name ?? "").includes(search),
+    )
     .map(toSpecies);
 }
 
