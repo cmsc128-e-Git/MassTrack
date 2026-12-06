@@ -1,5 +1,30 @@
 {
+  "Narra": {
+    "scientific_name": "Pterocarpus indicus",
+    "category": "Tree",
+    "desc": "Narra is a tropical tree with a spreading crown and compound leaves. It produces small yellow flowers and rounded, winged seed pods.",
+    "traits": ["Compound leaves", "Yellow flowers", "Winged seed pods"]
+  },
+  "Mahogany": {
+    "scientific_name": "Swietenia macrophylla",
+    "category": "Tree",
+    "desc": "Big-leaf mahogany is a tropical tree with compound leaves and large, woody fruit capsules that release winged seeds.",
+    "traits": ["Compound leaves", "Woody fruit capsules", "Winged seeds"]
+  },
+  "Gmelina": {
+    "scientific_name": "Gmelina arborea",
+    "category": "Tree",
+    "desc": "Gmelina is a fast-growing tree with broad, opposite leaves and fleshy fruits that turn yellow as they ripen.",
+    "traits": ["Opposite leaves", "Fleshy fruits"]
+  },
+  "Falcata": {
+    "scientific_name": "Falcataria moluccana",
+    "category": "Tree",
+    "desc": "Falcata is a fast-growing tree with fine, feathery leaves and flat seed pods.",
+    "traits": ["Bipinnate leaves", "Flat seed pods"]
+  },
   "Platypus": {
+    "scientific_name": "Ornithorhynchus anatinus",
     "desc": "An egg-laying mammal native to eastern Australia.",
     "traits": [
       "Egg-laying mammal",
