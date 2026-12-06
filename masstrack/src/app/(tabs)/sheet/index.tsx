@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Button } from "@/components/Button";
 import { toCsv } from "@/csv";
 import { saveFile } from "@/saveFile";
@@ -61,6 +61,8 @@ export default function Sheet() {
   const [sort, setSort] = useState<{ label: string; direction: Direction } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
+  const pendingExport = useRef<"xlsx" | "csv" | null>(null);
 
   // Tabs stay mounted, so reload every time the Sheet tab comes into view to show newly saved rows.
   useFocusEffect(
@@ -114,12 +116,20 @@ export default function Sheet() {
     router.push({ pathname: "/sheet/[id]", params: { id: entry.entry_id, projectId: project.project_id } });
   }
 
+  function openExport() {
+    if (entries.length === 0) setFeedback("Nothing to export yet. Add an entry in Input first.");
+    else setExportOpen(true);
+  }
+
+  function chooseFormat(format: "xlsx" | "csv") {
+    setExportOpen(false);
+    // iOS cannot open the Files picker while this popup is still closing, so wait for onDismiss there.
+    if (Platform.OS === "ios") pendingExport.current = format;
+    else void exportSheet(format);
+  }
+
   // Exports the table as shown: current sort order, raw numbers, and the summary rows.
   async function exportSheet(format: "xlsx" | "csv") {
-    if (entries.length === 0) {
-      setFeedback("Nothing to export yet. Add an entry in Input first.");
-      return;
-    }
     const table: Cell[][] = [
       columns.map((column) => column.label.replace(/\*$/, "")),
       ...rows.map(({ entry, index }) => columns.map((column) => column.value(entry, index))),
@@ -287,15 +297,33 @@ export default function Sheet() {
       <View style={styles.primaryAction}>
         <Button title="+ Add entry" onPress={addEntry} />
       </View>
-      <View style={styles.exportActions}>
-        <View style={styles.exportAction}>
-          <Button title="Export .xlsx" variant="secondary" onPress={() => exportSheet("xlsx")} />
-        </View>
-        <View style={styles.exportAction}>
-          <Button title="Export .csv" variant="secondary" onPress={() => exportSheet("csv")} />
-        </View>
+      <View style={styles.primaryAction}>
+        <Button title="Export ▾" variant="secondary" onPress={openExport} />
       </View>
       {feedback !== "" && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: c.text }]}>{feedback}</Text>}
+      <Modal
+        visible={exportOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setExportOpen(false)}
+        onDismiss={() => {
+          const format = pendingExport.current;
+          pendingExport.current = null;
+          if (format) void exportSheet(format);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View role="dialog" aria-label="Export sheet" style={[styles.modal, { backgroundColor: c.surface }]}>
+            <Text style={[styles.sectionTitle, { color: c.text }]}>Export sheet</Text>
+            <Text style={[styles.note, { color: c.muted }]}>Choose a file format.</Text>
+            <Button title="Excel (.xlsx)" onPress={() => chooseFormat("xlsx")} />
+            <Button title="CSV (.csv)" variant="secondary" onPress={() => chooseFormat("csv")} />
+            <Pressable accessibilityRole="button" onPress={() => setExportOpen(false)} style={styles.modalCancel}>
+              <Text style={[styles.note, { color: c.text, fontWeight: "600" }]}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -312,8 +340,9 @@ const styles = StyleSheet.create({
   metrics: { flexDirection: "row", flexWrap: "wrap", gap: 14 },
   content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 1120, padding: 16, gap: 16, paddingBottom: 32 },
   primaryAction: { width: "100%", maxWidth: 320, alignSelf: "center" },
-  exportActions: { flexDirection: "row", gap: 8, width: "100%", maxWidth: 320, alignSelf: "center" },
-  exportAction: { flex: 1 },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.5)", justifyContent: "center", alignItems: "center", padding: 24 },
+  modal: { width: "100%", maxWidth: 360, borderRadius: 16, padding: 20, gap: 12 },
+  modalCancel: { minHeight: 44, alignItems: "center", justifyContent: "center" },
   heading: { gap: 2 },
   calculations: { gap: 10, paddingTop: 8 },
   sectionTitle: { fontSize: 18, fontWeight: "700" },
