@@ -603,7 +603,7 @@ function ReviewCard({ title, children }: { title: string; children: ReactNode })
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 920, padding: 20, paddingBottom: 32, gap: 18 },
+  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 920, padding: 16, paddingBottom: 32, gap: 18 },
   projectContext: { flexDirection: "row", alignItems: "center", gap: 8, borderBottomWidth: 1 },
   projectName: { flex: 1, minHeight: 48, fontSize: 18, fontWeight: "600" },
   renameProjectButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
@@ -664,7 +664,7 @@ const styles = StyleSheet.create({
   resultLabel: { fontSize: 13, fontWeight: "600" },
   resultValue: { fontSize: 22, fontWeight: "700" },
   footer: { borderTopWidth: StyleSheet.hairlineWidth },
-  actions: { flexDirection: "row", gap: 10, alignSelf: "center", width: "100%", maxWidth: 920, paddingHorizontal: 20, paddingVertical: 12 },
+  actions: { flexDirection: "row", gap: 10, alignSelf: "center", width: "100%", maxWidth: 920, paddingHorizontal: 16, paddingVertical: 12 },
   actionButton: { flex: 1, minHeight: 48, borderWidth: 1, borderRadius: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
   nextButton: { flex: 1.1 },
   actionText: { fontSize: 14, fontWeight: "600", textAlign: "center" },
