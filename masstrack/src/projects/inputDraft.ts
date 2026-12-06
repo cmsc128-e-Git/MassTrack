@@ -1,12 +1,13 @@
 import { storage } from "@/storage";
 
+import { isSurveySite, type SurveySite } from "./model";
+
+export type StepIndex = 0 | 1 | 2 | 3 | 4;
+
 export type InputDraft = {
-  site: {
-    name: string;
-    location: string;
-    plotNumber: string;
-    samplingMethod: string;
-  };
+  site: SurveySite;
+  step?: StepIndex;
+  batchId?: string;
   species: string;
   individualCount: string;
   equations?: string[];
@@ -42,7 +43,9 @@ export function loadInputDraft(projectId: string): InputDraft | null {
   if (!isLegacyInputDraft(parsed)) return null;
 
   return {
-    site: isSiteDraft(parsed.site)
+    step: ([0, 1, 2, 3, 4] as const).find((step) => step === parsed.step),
+    batchId: typeof parsed.batchId === "string" ? parsed.batchId : undefined,
+    site: isSurveySite(parsed.site)
       ? parsed.site
       : { name: "", location: "", plotNumber: "", samplingMethod: "Quadrat" },
     species: parsed.species,
@@ -56,7 +59,7 @@ export function loadInputDraft(projectId: string): InputDraft | null {
 }
 
 type LegacyInputDraft = Pick<InputDraft, "species" | "measurements"> &
-  Partial<Pick<InputDraft, "site" | "individualCount" | "equations" | "individuals">>;
+  Partial<Pick<InputDraft, "step" | "batchId" | "site" | "individualCount" | "equations" | "individuals">>;
 
 function isLegacyInputDraft(value: unknown): value is LegacyInputDraft {
   if (typeof value !== "object" || value === null) return false;
@@ -72,17 +75,6 @@ function isLegacyInputDraft(value: unknown): value is LegacyInputDraft {
         (typeof entry.value === "string" || entry.value === null) &&
         typeof entry.unit === "string",
     )
-  );
-}
-
-function isSiteDraft(value: unknown): value is InputDraft["site"] {
-  if (typeof value !== "object" || value === null) return false;
-  const site = value as Partial<InputDraft["site"]>;
-  return (
-    typeof site.name === "string" &&
-    typeof site.location === "string" &&
-    typeof site.plotNumber === "string" &&
-    typeof site.samplingMethod === "string"
   );
 }
 

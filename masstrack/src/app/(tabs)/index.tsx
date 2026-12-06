@@ -1,8 +1,10 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { useCallback, useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Modal } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Modal, useWindowDimensions } from "react-native";
 import { Button } from "@/components/Button";
+import { loadInputDraft } from "@/projects/inputDraft";
+import { speciesLabel, useSpeciesCatalog } from "@/dependencies/species/species";
 import { createProject, type ProjectDocument } from "@/projects/model";
 import {
   loadActiveProjectId,
@@ -20,9 +22,6 @@ const icon = (ios: string, android: string) => ({ ios, android, web: android }) 
 const HOUR = 3_600_000;
 
 const PREVIEW_COUNT = 3;
-// TODO: replace with real connectivity (e.g. @react-native-community/netinfo) when sync exists.
-const OFFLINE = true;
-
 const plural = (n: number, word: string) =>
   `${n} ${word === "species" || n === 1 ? word : `${word}s`}`;
 
@@ -42,6 +41,8 @@ function formatEdited(ts: number) {
 export default function Projects() {
   const c = useColors();
   const router = useRouter();
+  const wide = useWindowDimensions().width >= 760;
+  const [searchFocused, setSearchFocused] = useState(false);
   const [query, setQuery] = useState("");
   const [sortByName, setSortByName] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -62,25 +63,27 @@ export default function Projects() {
     }, []),
   );
 
+  const catalog = useSpeciesCatalog();
   const results = useMemo(() => {
+    const labels = new Map(catalog.map((species) => [species.species_name, speciesLabel(species.species_name)]));
     const q = query.trim().toLowerCase();
     const matches = projects.filter(
       (document) =>
         document.project.name.toLowerCase().includes(q) ||
-        document.project.data_block.organisms.species.some((species) => species.toLowerCase().includes(q)),
+        document.project.data_block.entries.some((entry) => (labels.get(entry.species) ?? entry.species).toLowerCase().includes(q)),
     );
     return matches.sort((a, b) =>
       sortByName
         ? a.project.name.localeCompare(b.project.name)
         : Date.parse(b.project.date_last_edited) - Date.parse(a.project.date_last_edited),
     );
-  }, [projects, query, sortByName]);
+  }, [catalog, projects, query, sortByName]);
 
   // Searching shows every match; "See all" only applies to the default list.
   const searching = query.trim().length > 0;
   const visible = searching || showAll ? results : results.slice(0, PREVIEW_COUNT);
   const canExpand = !searching && results.length > PREVIEW_COUNT;
-  const waiting = projects.length;
+  const newProjectAction = <Button title="+ New vegetation analysis" onPress={createNewProject} />;
 
   function startRename(document: ProjectDocument) {
     setEditingId(document.project.project_id);
@@ -126,14 +129,16 @@ export default function Projects() {
     <>
       <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {/* Sort lives inside the search bar so the header's gear stays dedicated to Settings. */}
-        <View style={[styles.search, { backgroundColor: c.surface, borderColor: c.border }]}>
+        <View style={[styles.search, { backgroundColor: c.surface, borderColor: searchFocused ? c.accent : c.inputBorder, borderWidth: searchFocused ? 2 : 1 }]}>
           <SymbolView name={icon("magnifyingglass", "search")} tintColor={c.muted} size={20} />
           <TextInput
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
             value={query}
             onChangeText={setQuery}
-            placeholder="Search projects, species, formulas"
+            placeholder="Search projects or species"
             placeholderTextColor={c.muted}
-            accessibilityLabel="Search projects, species, formulas"
+            accessibilityLabel="Search projects or species"
             returnKeyType="search"
             autoCorrect={false}
             numberOfLines={1}
@@ -149,25 +154,27 @@ export default function Projects() {
           </Pressable>
         </View>
 
-        <View style={styles.primaryAction}>
-          <Button title="+ New vegetation analysis" onPress={createNewProject} />
-        </View>
+        {!wide && <View style={styles.primaryAction}>{newProjectAction}</View>}
 
         <View style={styles.sectionRow}>
           <Text style={[styles.section, { color: c.text }]}>
             {searching ? "Results" : sortByName ? "Projects A–Z" : "Recent projects"}
           </Text>
-          {canExpand && (
-            <Pressable accessibilityRole="button" onPress={() => setShowAll((v) => !v)} style={styles.seeAll}>
-              <Text style={[styles.link, { color: c.accent }]}>{showAll ? "Show less" : "See all"}</Text>
-            </Pressable>
-          )}
+          <View style={styles.headingActions}>
+            {canExpand && (
+              <Pressable accessibilityRole="button" onPress={() => setShowAll((v) => !v)} style={styles.seeAll}>
+                <Text style={[styles.link, { color: c.accent }]}>{showAll ? "Show less" : "See all"}</Text>
+              </Pressable>
+            )}
+            {wide && newProjectAction}
+          </View>
         </View>
 
         {visible.map((p) => {
           const id = p.project.project_id;
           const isActive = activeProjectId === id;
           const isEditing = editingId === id;
+          const draft = loadInputDraft(id);
 
           // Text (+ pill). Contains no buttons, so it can sit inside a Pressable or a View.
           const body = (
@@ -188,13 +195,25 @@ export default function Projects() {
                   </Text>
                 )}
                 <Text style={[styles.meta, { color: c.muted }]}>
-                  {plural(p.project.data_block.organisms.species.length, "species")}
+                  {plural(new Set(p.project.data_block.entries.map((entry) => entry.species)).size, "species")}
                 </Text>
+                {draft && <Text style={[styles.meta, { color: c.accent }]}>Resume draft</Text>}
                 <Text style={[styles.meta, { color: c.muted }]}>
                   edited {formatEdited(Date.parse(p.project.date_last_edited))}
                 </Text>
               </View>
             </>
+          );
+
+          const renameAction = (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Rename ${p.project.name}`}
+              onPress={() => startRename(p)}
+              style={styles.pencil}
+            >
+              <SymbolView name={icon("pencil", "edit")} tintColor={c.accent} size={20} />
+            </Pressable>
           );
 
           return (
@@ -208,17 +227,7 @@ export default function Projects() {
                 },
               ]}
             >
-              {/* Pencil comes first (left of the name). It's a sibling of the main area, never a descendant. */}
-              {!isEditing && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Rename ${p.project.name}`}
-                  onPress={() => startRename(p)}
-                  style={styles.pencil}
-                >
-                  <SymbolView name={icon("pencil", "edit")} tintColor={c.accent} size={20} />
-                </Pressable>
-              )}
+              {!wide && !isEditing && renameAction}
 
               {/* While renaming, the main area is a plain View so the TextInput isn't inside a button. */}
               {isEditing ? (
@@ -227,7 +236,7 @@ export default function Projects() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ selected: isActive }}
-                  accessibilityLabel={`Open ${p.project.name}`}
+                  accessibilityLabel={`${draft ? "Resume draft for" : "Open"} ${p.project.name}`}
                   onPress={() => {
                     setActiveProjectId(id);
                     setActiveProjectIdState(id);
@@ -239,6 +248,7 @@ export default function Projects() {
                 </Pressable>
               )}
 
+              {wide && !isEditing && renameAction}
               {isEditing && (
                 <Pressable
                   accessibilityRole="button"
@@ -276,14 +286,7 @@ export default function Projects() {
           </View>
         )}
 
-        {OFFLINE && (
-          <View style={[styles.notice, { backgroundColor: c.surface, borderColor: c.border }]}>
-            <Text style={[styles.noticeTitle, { color: c.text }]}>Offline · {waiting} waiting to sync</Text>
-            <Text style={[styles.meta, { color: c.muted }]}>
-              Projects stay on this device. Reconnect to sync.
-            </Text>
-          </View>
-        )}
+        <Text style={[styles.meta, { color: c.muted }]}>Saved on this device.</Text>
       </ScrollView>
           <Modal
             visible={projectToDelete !== null}
@@ -344,6 +347,7 @@ const styles = StyleSheet.create({
   search: { flexDirection: "row", alignItems: "center", height: 48, borderWidth: 1, borderRadius: 8, paddingLeft: 12, gap: 8 },
   input: { flex: 1, height: 48, fontSize: 15 },
   sort: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  headingActions: { flexDirection: "row", alignItems: "center", gap: 16 },
   sectionRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 48 },
   section: { fontSize: 18, fontWeight: "600" },
   seeAll: { minHeight: 48, minWidth: 48, alignItems: "flex-end", justifyContent: "center" },
@@ -360,8 +364,6 @@ const styles = StyleSheet.create({
   meta: { fontSize: 14 },
   empty: { borderRadius: 8, padding: 16, gap: 4 },
   emptyTitle: { fontSize: 16, fontWeight: "600" },
-  notice: { borderWidth: 1, borderRadius: 8, padding: 14, gap: 6 },
-  noticeTitle: { fontSize: 15, fontWeight: "600" },
   modalOverlay: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.5)", justifyContent: "center", alignItems: "center", padding: 24 },
   modalContainer: { width: "100%", maxWidth: 360, borderRadius: 16, padding: 20, gap: 12 },
   modalTitle: { fontSize: 19, fontWeight: "600" },
