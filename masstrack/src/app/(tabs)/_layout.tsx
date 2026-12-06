@@ -1,10 +1,10 @@
-import { Link } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import { GlassView } from "expo-glass-effect";
 import { SymbolView, type AndroidSymbol, type SFSymbol, type SymbolViewProps } from "expo-symbols";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors, useScheme } from "@/theme";
+import { SettingsButton } from "@/components/SettingsButton";
 
 // iOS uses SF Symbols; Android and web use Material Symbols.
 const icon = (ios: SFSymbol, android: AndroidSymbol): SymbolViewProps["name"] => ({ ios, android, web: android });
@@ -16,19 +16,6 @@ const tabs = [
   { name: "species", title: "Species", icon: icon("leaf", "eco") },
   { name: "dictionary", title: "Dictionary", icon: icon("book.closed", "menu_book") },
 ];
-
-// Opens Settings from every tab header, so it is reachable without going back to Projects.
-function SettingsButton() {
-  const c = useColors();
-
-  return (
-    <Link href="/settings" asChild>
-      <Pressable aria-label="Settings" style={styles.headerButton}>
-        <SymbolView name={icon("gearshape", "settings")} tintColor={c.text} size={24} />
-      </Pressable>
-    </Link>
-  );
-}
 
 export default function TabLayout() {
   const c = useColors();
@@ -85,6 +72,7 @@ export default function TabLayout() {
           name={name}
           options={{
             title,
+            headerShown: name !== "species",
             headerTitle: name === "input" ? "New analysis" : title,
             headerRight: SettingsButton,
             tabBarButton: name === "sheet"
@@ -138,5 +126,4 @@ const styles = StyleSheet.create({
   label: { fontSize: 12 },
   glassPill: { position: "absolute", top: 4, borderWidth: 1, borderRadius: 36, overflow: "hidden" },
   sheetButton: { borderRadius: 24, overflow: "hidden" },
-  headerButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center", marginRight: 4 },
 });

@@ -1,0 +1,14 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="358" height="358" viewBox="0 0 358 358" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Tree image &#194;&#183; Wireframe placeholder">
+<g clip-path="url(#clip0_0_79)">
+<rect width="358" height="358" rx="12" fill="#F0F0F0"/>
+<path id="Image placeholder diagonals" d="M0 0L358 358M358 0L0 358" stroke="#B8B8B8"/>
+</g>
+<rect x="0.5" y="0.5" width="357" height="357" rx="11.5" stroke="#B8B8B8"/>
+</g>
+<defs>
+<clipPath id="clip0_0_79">
+<rect width="358" height="358" rx="12" fill="white"/>
+</clipPath>
+</defs>
+</svg>
