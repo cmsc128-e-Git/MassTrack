@@ -1,0 +1,210 @@
+import { useFocusEffect, useRouter } from "expo-router";
+import { SymbolView } from "expo-symbols";
+import { useCallback, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Button } from "@/components/Button";
+import { get_formula } from "@/dependencies/formulas/registry";
+import { groupBy, histogram, niceTicks } from "@/insights";
+import type { Entry, ProjectDocument } from "@/projects/model";
+import { entryResults } from "@/projects/recompute";
+import { loadActiveProjectId, loadProject } from "@/projects/storage";
+import { useColors } from "@/theme";
+
+// What rows can be grouped by. Entries only store species today; add plot or site here once they do.
+const GROUPINGS = [{ label: "Species", key: (entry: Entry) => entry.species }];
+const STATS = ["Total", "Mean", "Count"] as const;
+const PLOT = 130; // tallest bar, px
+const LINE = 19; // value label above a bar, name label below it
+
+const round = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: n < 10 ? 2 : 0 });
+
+type Bar = { label: string; value: number | null };
+
+// Vertical bars over 0-based gridlines; scrolls sideways when there are more groups than fit.
+function Bars({ bars, ticks, width, faded }: { bars: Bar[]; ticks: number[]; width: number; faded?: boolean }) {
+  const c = useColors();
+  const top = ticks.at(-1) || 1;
+  const y = (value: number) => LINE + (value / top) * PLOT;
+
+  return (
+    <View style={styles.chart}>
+      <View style={styles.yAxis}>
+        {ticks.map((tick) => (
+          <Text key={tick} style={[styles.tick, { bottom: y(tick) - 8, color: c.muted }]}>{round(tick)}</Text>
+        ))}
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fill} contentContainerStyle={styles.plot}>
+        {ticks.map((tick) => (
+          <View key={tick} style={[styles.gridline, { bottom: y(tick), backgroundColor: c.border }]} />
+        ))}
+        {bars.map(({ label, value }) => (
+          <View key={label} accessible accessibilityLabel={`${label}: ${value === null ? "no value" : round(value)}`} style={[styles.column, { minWidth: width + 8 }]}>
+            <Text style={[styles.small, { color: c.text }]}>{value === null ? "—" : round(value)}</Text>
+            <View style={{ width, height: ((value ?? 0) / top) * PLOT, borderRadius: 4, backgroundColor: c.accent, opacity: faded ? 0.35 : 1 }} />
+            <Text numberOfLines={1} style={[styles.small, { color: c.text }]}>{label}</Text>
+          </View>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+export default function Insights() {
+  const c = useColors();
+  const router = useRouter();
+  const [document, setDocument] = useState<ProjectDocument | null>(null);
+  const [grouping, setGrouping] = useState(GROUPINGS[0]);
+  const [stat, setStat] = useState<(typeof STATS)[number]>("Total");
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState(false);
+
+  // Reload on every visit so edits and deletes made on the Sheet show up.
+  useFocusEffect(useCallback(() => {
+    const id = loadActiveProjectId();
+    setDocument(id ? loadProject(id) : null);
+  }, []));
+
+  const entries = document?.project.data_block.entries ?? [];
+  if (entries.length === 0) {
+    return (
+      <View style={[styles.emptyScreen, { backgroundColor: c.bg }]}>
+        <Text style={[styles.title, { color: c.text }]}>No entries yet</Text>
+        <Text style={[styles.note, styles.center, { color: c.muted }]}>
+          Measure an individual in Input, then come back to compare groups.
+        </Text>
+        <View style={styles.action}>
+          <Button title="+ Add entry" onPress={() => router.navigate("/input")} />
+        </View>
+      </View>
+    );
+  }
+
+  // ponytail: charts the first computed result (basal area today); pick AGB first once it's in the registry.
+  const name = entries.flatMap((entry) => Object.keys(entryResults(entry)))[0];
+  const formula = get_formula(name);
+  const symbol = formula?.symbol ?? name;
+  const unit = formula?.unit ?? "";
+  // Same registry formulas as the Sheet's Total and Mean rows, so a group matches a hand-check of its rows.
+  const valuesOf = (rows: Entry[]) => rows.map((entry) => entryResults(entry)[name]).filter(Number.isFinite);
+  const total = (values: number[]) => get_formula("add")!.calculate(...values);
+
+  const groups = groupBy(entries, grouping.key);
+  const bars: Bar[] = groups.map(([label, rows]) => {
+    if (stat === "Count") return { label, value: rows.length };
+    const values = valuesOf(rows);
+    return { label, value: values.length ? get_formula(stat === "Total" ? "add" : "average")!.calculate(...values) : null };
+  });
+  const maxBar = Math.max(0, ...bars.map((bar) => bar.value ?? 0));
+  const all = valuesOf(entries);
+  const dbh = histogram(entries.map((entry) => entry.dbh_cm));
+  const trees = (n: number) => `${n} ${n === 1 ? "tree" : "trees"}`;
+
+  return (
+    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={styles.content}>
+      <Text style={[styles.note, { color: c.text }]}>
+        Displayed sheet records · {trees(entries.length)}{"\n"}
+        {symbol}: {all.length ? total(all).toLocaleString(undefined, { maximumFractionDigits: 1 }) : "—"} {unit} · {groups.length} {grouping.label.toLowerCase()}
+      </Text>
+
+      <View style={styles.field}>
+        <View style={styles.labelRow}>
+          <Text style={[styles.label, { color: c.text }]}>Group by</Text>
+          <Pressable role="button" aria-label="About grouping" aria-expanded={info} onPress={() => setInfo(!info)} style={[styles.info, { borderColor: c.border }]}>
+            <Text style={[styles.label, { color: c.text }]}>i</Text>
+          </Pressable>
+        </View>
+        {info && (
+          <Text style={[styles.note, { color: c.muted }]}>
+            Rows on the Sheet that share a {grouping.label.toLowerCase()} are combined into one bar, using the same formulas as the Sheet.
+          </Text>
+        )}
+        <Pressable
+          role="button"
+          aria-label={`Group by ${grouping.label}`}
+          aria-expanded={open}
+          onPress={() => setOpen(!open)}
+          style={[styles.select, { backgroundColor: c.surface, borderColor: c.border }]}
+        >
+          <Text style={[styles.selectText, { color: c.text }]}>{grouping.label}</Text>
+          <SymbolView name={{ ios: "chevron.down", android: "expand_more", web: "expand_more" }} tintColor={c.text} size={20} />
+        </Pressable>
+        {open && GROUPINGS.map((option) => (
+          <Pressable
+            key={option.label}
+            role="option"
+            aria-label={option.label}
+            aria-selected={option === grouping}
+            onPress={() => { setGrouping(option); setOpen(false); }}
+            style={[styles.select, { backgroundColor: c.surface, borderColor: c.border }]}
+          >
+            <Text style={[styles.selectText, { color: c.text }]}>{option.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <View role="radiogroup" aria-label="Statistic" style={styles.chips}>
+        {STATS.map((option) => {
+          const selected = option === stat;
+          const label = option === "Count" ? option : `${option} ${symbol}`;
+          return (
+            <Pressable
+              key={option}
+              role="radio"
+              aria-checked={selected}
+              aria-label={label}
+              onPress={() => setStat(option)}
+              style={[styles.chip, selected ? { backgroundColor: c.accent, borderColor: c.accent } : { backgroundColor: c.surface, borderColor: c.border }]}
+            >
+              <Text style={[styles.label, { color: selected ? c.onAccent : c.text }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
+        <Text style={[styles.cardTitle, { color: c.text }]}>
+          {stat === "Count" ? "Trees" : `${stat === "Total" ? "" : "Mean "}${symbol}`} by {grouping.label.toLowerCase()}{stat === "Count" ? "" : ` · ${unit} (rounded)`}
+        </Text>
+        <Bars bars={bars} ticks={niceTicks(maxBar, stat === "Count" ? 1 : 0)} width={48} faded />
+      </View>
+
+      <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
+        <Text style={[styles.cardTitle, { color: c.text }]}>DBH distribution · {trees(entries.length)}</Text>
+        <Bars
+          bars={dbh.bins.map(({ from, to, count }) => ({ label: `${from}–<${to}`, value: count }))}
+          ticks={niceTicks(Math.max(...dbh.bins.map((bin) => bin.count)), 1)}
+          width={36}
+        />
+        <Text style={[styles.small, styles.center, { color: c.muted }]}>DBH (cm) · {dbh.width} cm bins</Text>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 720, padding: 16, gap: 12, paddingBottom: 32 },
+  note: { fontSize: 14, lineHeight: 20 },
+  center: { textAlign: "center" },
+  field: { gap: 8 },
+  labelRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  label: { fontSize: 14, fontWeight: "500" },
+  info: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  select: { minHeight: 48, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  selectText: { fontSize: 16 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { minHeight: 44, borderWidth: 1, borderRadius: 22, paddingHorizontal: 14, justifyContent: "center" },
+  card: { borderWidth: 1, borderRadius: 12, padding: 14, gap: 12 },
+  cardTitle: { fontSize: 14, fontWeight: "700" },
+  chart: { flexDirection: "row", height: PLOT + 2 * LINE + 8 },
+  yAxis: { width: 34 },
+  tick: { position: "absolute", right: 4, fontSize: 12, lineHeight: 16 },
+  fill: { flex: 1 },
+  // Same height as the chart so gridlines and ticks share one baseline.
+  plot: { flexGrow: 1, height: PLOT + 2 * LINE + 8, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-around", gap: 4 },
+  gridline: { position: "absolute", left: 0, right: 0, height: StyleSheet.hairlineWidth },
+  column: { alignItems: "center", gap: 2 },
+  small: { fontSize: 12, lineHeight: LINE - 2 },
+  emptyScreen: { flex: 1, padding: 16, gap: 12, alignItems: "center", justifyContent: "center" },
+  title: { fontSize: 24, fontWeight: "700" },
+  action: { width: "100%", maxWidth: 320 },
+});

@@ -1,0 +1,34 @@
+// Pure chart helpers for Group insights. No app imports, so the check script runs them in plain Node.
+
+// Groups in order of first appearance, so the chart follows entry order like the Sheet.
+export function groupBy<T>(rows: readonly T[], key: (row: T) => string): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(key(row));
+    if (group) group.push(row);
+    else groups.set(key(row), [row]);
+  }
+  return [...groups];
+}
+
+// Axis ticks from 0 with at most 3 even steps of 1, 2 or 5 × 10ⁿ (1,323 → 0, 500, 1000, 1500).
+export function niceTicks(max: number, minStep = 0): number[] {
+  if (!(max > 0)) return [0];
+  const magnitude = 10 ** Math.floor(Math.log10(max / 3));
+  const step = Math.max(minStep, [1, 2, 5, 10].map((m) => m * magnitude).find((s) => max / s <= 3)!);
+  return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
+}
+
+// 5 cm bins like the wireframe, widened when the spread would need more than 6 bars.
+export function histogram(values: readonly number[]) {
+  if (values.length === 0) return { width: 5, bins: [] };
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const width = [5, 10, 20, 50, 100].find((w) => Math.floor(max / w) - Math.floor(min / w) < 6) ?? 500;
+  const first = Math.floor(min / width);
+  const bins = Array.from({ length: Math.floor(max / width) - first + 1 }, (_, i) => (
+    { from: (first + i) * width, to: (first + i + 1) * width, count: 0 }
+  ));
+  for (const value of values) bins[Math.floor(value / width) - first].count++;
+  return { width, bins };
+}

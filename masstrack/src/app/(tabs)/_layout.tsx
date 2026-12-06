@@ -1,4 +1,4 @@
-import { Link } from "expo-router";
+import { Link, usePathname } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import { GlassView } from "expo-glass-effect";
 import { SymbolView, type AndroidSymbol, type SFSymbol, type SymbolViewProps } from "expo-symbols";
@@ -30,10 +30,42 @@ function SettingsButton() {
   );
 }
 
+// Opens Group insights from the Sheet header, as in the Figma "Data sheet" frame.
+function InsightsButton() {
+  const c = useColors();
+
+  return (
+    <View style={styles.headerActions}>
+      <Link href="/insights" asChild>
+        <Pressable style={StyleSheet.flatten([styles.insightsButton, { borderColor: c.accent }])}>
+          <SymbolView name={icon("chart.bar.fill", "bar_chart")} tintColor={c.text} size={18} />
+          <Text style={[styles.insightsLabel, { color: c.text }]}>Insights</Text>
+        </Pressable>
+      </Link>
+      <SettingsButton />
+    </View>
+  );
+}
+
+function BackToSheet() {
+  const c = useColors();
+
+  return (
+    <Link href="/sheet" asChild>
+      <Pressable aria-label="Back to Sheet" style={styles.backButton}>
+        <SymbolView name={icon("chevron.left", "chevron_left")} tintColor={c.text} size={24} />
+      </Pressable>
+    </Link>
+  );
+}
+
 export default function TabLayout() {
   const c = useColors();
   const dark = useScheme() === "dark";
   const { bottom, left, right } = useSafeAreaInsets();
+  // Insights is a hidden tab opened from the Sheet, so the Sheet tab stays highlighted there.
+  const onInsights = usePathname() === "/insights";
+  const active = (focused: boolean, name: string) => focused || (name === "sheet" && onInsights);
   const sheetGradient = dark
     ? "linear-gradient(135deg, #c4d67a 0%, #a8c35e 100%)"
     : "linear-gradient(135deg, #1e6033 0%, #397b4c 100%)";
@@ -86,7 +118,7 @@ export default function TabLayout() {
           options={{
             title,
             headerTitle: name === "input" ? "New analysis" : title,
-            headerRight: SettingsButton,
+            headerRight: name === "sheet" ? InsightsButton : SettingsButton,
             tabBarButton: name === "sheet"
               ? (props) => (
                 <Pressable
@@ -95,7 +127,7 @@ export default function TabLayout() {
                   style={[
                     props.style,
                     styles.sheetButton,
-                    props["aria-selected"] && { backgroundImage: sheetGradient },
+                    (props["aria-selected"] || onInsights) && { backgroundImage: sheetGradient },
                   ]}
                 />
               )
@@ -104,7 +136,7 @@ export default function TabLayout() {
               <View style={styles.pill}>
                 <SymbolView
                   name={icon}
-                  tintColor={focused ? (name === "sheet" ? c.onAccent : c.accent) : color}
+                  tintColor={active(focused, name) ? (name === "sheet" ? c.onAccent : c.accent) : color}
                   size={22}
                 />
               </View>
@@ -115,8 +147,8 @@ export default function TabLayout() {
                   style={[
                     styles.label,
                     {
-                      color: focused ? (name === "sheet" ? c.onAccent : c.accent) : color,
-                      fontWeight: focused ? "600" : "400",
+                      color: active(focused, name) ? (name === "sheet" ? c.onAccent : c.accent) : color,
+                      fontWeight: active(focused, name) ? "600" : "400",
                     },
                   ]}
                 >
@@ -127,6 +159,8 @@ export default function TabLayout() {
           }}
         />
       ))}
+      {/* No tab button: reached only from the Sheet header. (`href: null` would redirect away from it.) */}
+      <Tabs.Screen name="insights" options={{ tabBarItemStyle: { display: "none" }, headerTitle: "Group insights", headerLeft: BackToSheet }} />
     </Tabs>
   );
 }
@@ -139,4 +173,8 @@ const styles = StyleSheet.create({
   glassPill: { position: "absolute", top: 4, borderWidth: 1, borderRadius: 36, overflow: "hidden" },
   sheetButton: { borderRadius: 24, overflow: "hidden" },
   headerButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center", marginRight: 4 },
+  backButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center", marginLeft: 4 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 4 },
+  insightsButton: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 12, borderWidth: 1.5, borderRadius: 12 },
+  insightsLabel: { fontSize: 14, fontWeight: "600" },
 });
