@@ -115,6 +115,10 @@ export default function Sheet() {
 
   // Exports the table as shown: current sort order, raw numbers, and the summary rows.
   async function exportCsv() {
+    if (entries.length === 0) {
+      setFeedback("Nothing to export yet. Add an entry in Input first.");
+      return;
+    }
     const csv = toCsv([
       columns.map((column) => column.label.replace(/\*$/, "")),
       ...rows.map(({ entry, index }) => columns.map((column) => column.value(entry, index))),
@@ -122,7 +126,10 @@ export default function Sheet() {
         columns.map((column, i) => (i === 1 ? label : column.formula ? summaryValues[name]?.[column.formula] ?? null : null))),
     ]);
     try {
-      const fileName = `${project.name.replace(/[^\w-]+/g, "_") || "sheet"}.csv`;
+      // Local date, not toISOString(): UTC would stamp yesterday on early-morning exports in the Philippines.
+      const now = new Date();
+      const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      const fileName = `${project.name.trim().replace(/[^\w-]+/g, "-") || "sheet"}_${date}.csv`;
       if (await saveCsv(fileName, csv)) setFeedback(`Saved ${fileName}.`);
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "Unable to export the sheet.");
@@ -276,11 +283,9 @@ export default function Sheet() {
       <View style={styles.primaryAction}>
         <Button title="+ Add entry" onPress={addEntry} />
       </View>
-      {entries.length > 0 && (
-        <View style={styles.primaryAction}>
-          <Button title="Export CSV" variant="secondary" onPress={exportCsv} />
-        </View>
-      )}
+      <View style={styles.primaryAction}>
+        <Button title="Export CSV" variant="secondary" onPress={exportCsv} />
+      </View>
       {feedback !== "" && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: c.text }]}>{feedback}</Text>}
     </ScrollView>
   );
