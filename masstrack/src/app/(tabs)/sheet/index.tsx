@@ -3,7 +3,8 @@ import { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Button } from "@/components/Button";
 import { toCsv } from "@/csv";
-import { saveCsv } from "@/saveCsv";
+import { saveFile } from "@/saveFile";
+import { toXlsx } from "@/xlsx";
 import { get_formula } from "@/dependencies/formulas/registry";
 import { SpeciesName } from "@/components/SpeciesName";
 import { speciesLabel } from "@/dependencies/species/species";
@@ -114,23 +115,26 @@ export default function Sheet() {
   }
 
   // Exports the table as shown: current sort order, raw numbers, and the summary rows.
-  async function exportCsv() {
+  async function exportSheet(format: "xlsx" | "csv") {
     if (entries.length === 0) {
       setFeedback("Nothing to export yet. Add an entry in Input first.");
       return;
     }
-    const csv = toCsv([
+    const table: Cell[][] = [
       columns.map((column) => column.label.replace(/\*$/, "")),
       ...rows.map(({ entry, index }) => columns.map((column) => column.value(entry, index))),
       ...summaries.map(({ name, label }) =>
         columns.map((column, i) => (i === 1 ? label : column.formula ? summaryValues[name]?.[column.formula] ?? null : null))),
-    ]);
+    ];
     try {
       // Local date, not toISOString(): UTC would stamp yesterday on early-morning exports in the Philippines.
       const now = new Date();
       const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-      const fileName = `${project.name.trim().replace(/[^\w-]+/g, "-") || "sheet"}_${date}.csv`;
-      if (await saveCsv(fileName, csv)) setFeedback(`Saved ${fileName}.`);
+      const fileName = `${project.name.trim().replace(/[^\w-]+/g, "-") || "sheet"}_${date}.${format}`;
+      const saved = format === "xlsx"
+        ? await saveFile(fileName, toXlsx(table), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        : await saveFile(fileName, toCsv(table), "text/csv");
+      if (saved) setFeedback(`Saved ${fileName}.`);
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "Unable to export the sheet.");
     }
@@ -283,8 +287,13 @@ export default function Sheet() {
       <View style={styles.primaryAction}>
         <Button title="+ Add entry" onPress={addEntry} />
       </View>
-      <View style={styles.primaryAction}>
-        <Button title="Export CSV" variant="secondary" onPress={exportCsv} />
+      <View style={styles.exportActions}>
+        <View style={styles.exportAction}>
+          <Button title="Export .xlsx" variant="secondary" onPress={() => exportSheet("xlsx")} />
+        </View>
+        <View style={styles.exportAction}>
+          <Button title="Export .csv" variant="secondary" onPress={() => exportSheet("csv")} />
+        </View>
       </View>
       {feedback !== "" && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: c.text }]}>{feedback}</Text>}
     </ScrollView>
@@ -303,6 +312,8 @@ const styles = StyleSheet.create({
   metrics: { flexDirection: "row", flexWrap: "wrap", gap: 14 },
   content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 1120, padding: 16, gap: 16, paddingBottom: 32 },
   primaryAction: { width: "100%", maxWidth: 320, alignSelf: "center" },
+  exportActions: { flexDirection: "row", gap: 8, width: "100%", maxWidth: 320, alignSelf: "center" },
+  exportAction: { flex: 1 },
   heading: { gap: 2 },
   calculations: { gap: 10, paddingTop: 8 },
   sectionTitle: { fontSize: 18, fontWeight: "700" },
