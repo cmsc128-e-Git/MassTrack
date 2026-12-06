@@ -3,8 +3,8 @@ import { GlassView } from "expo-glass-effect";
 import { SymbolView, type AndroidSymbol, type SFSymbol, type SymbolViewProps } from "expo-symbols";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useColors, useScheme } from "@/theme";
 import { SettingsButton } from "@/components/SettingsButton";
+import { useColors, useScheme } from "@/theme";
 
 // iOS uses SF Symbols; Android and web use Material Symbols.
 const icon = (ios: SFSymbol, android: AndroidSymbol): SymbolViewProps["name"] => ({ ios, android, web: android });
@@ -14,7 +14,7 @@ const tabs = [
   { name: "input", title: "Input", icon: icon("square.and.pencil", "edit_note") },
   { name: "sheet", title: "Sheet", icon: icon("tablecells", "table") },
   { name: "species", title: "Species", icon: icon("leaf", "eco") },
-  { name: "dictionary", title: "Dictionary", icon: icon("book.closed", "menu_book") },
+  { name: "dictionary", title: "Formulas", icon: icon("function", "functions") },
 ];
 
 export default function TabLayout() {
@@ -72,9 +72,8 @@ export default function TabLayout() {
           name={name}
           options={{
             title,
-            headerShown: name !== "species",
             headerTitle: name === "input" ? "New analysis" : title,
-            headerRight: SettingsButton,
+            headerRight: () => <SettingsButton />,
             tabBarButton: name === "sheet"
               ? (props) => (
                 <Pressable
