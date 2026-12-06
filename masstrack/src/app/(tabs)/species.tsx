@@ -156,7 +156,7 @@ export default function Species() {
 }
 
 const styles = StyleSheet.create({
-  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 920, padding: 20, gap: 16, paddingBottom: 32 },
+  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 920, padding: 16, gap: 16, paddingBottom: 32 },
   heading: { gap: 6 },
   title: { fontSize: 24, fontWeight: "700" },
   subtitle: { fontSize: 14, lineHeight: 20 },

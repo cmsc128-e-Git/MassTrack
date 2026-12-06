@@ -51,7 +51,7 @@ export default function Settings() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 720, padding: 20, gap: 20 },
+  screen: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 720, padding: 16, gap: 20 },
   headingBlock: { gap: 6 },
   heading: { fontSize: 24, fontWeight: "700" },
   group: { flexDirection: "row", borderBottomWidth: 1, gap: 8 },

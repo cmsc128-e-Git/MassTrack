@@ -225,7 +225,7 @@ export default function Sheet() {
 }
 
 const styles = StyleSheet.create({
-  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 1120, padding: 20, gap: 16, paddingBottom: 32 },
+  content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 1120, padding: 16, gap: 16, paddingBottom: 32 },
   primaryAction: { width: "100%", maxWidth: 320, alignSelf: "center" },
   editor: { gap: 8, width: "100%", maxWidth: 360 },
   editInput: { minHeight: 48, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12 },
@@ -244,7 +244,7 @@ const styles = StyleSheet.create({
   numericCell: { textAlign: "right" },
   calculated: { fontWeight: "700" },
   note: { fontSize: 14, lineHeight: 20 },
-  emptyScreen: { flex: 1, padding: 20, justifyContent: "center" },
+  emptyScreen: { flex: 1, padding: 16, justifyContent: "center" },
   empty: { width: "100%", maxWidth: 520, alignSelf: "center", alignItems: "center", gap: 12 },
   emptyTitle: { fontSize: 24, fontWeight: "700" },
   emptyNote: { textAlign: "center" },
