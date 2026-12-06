@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Button } from "@/components/Button";
 import { toCsv } from "@/csv";
-import { saveFile } from "@/saveFile";
+import { canChooseExportFolder, chooseExportFolder, exportFolderLabel, saveFile } from "@/saveFile";
 import { toXlsx } from "@/xlsx";
 import { get_formula } from "@/dependencies/formulas/registry";
 import { SpeciesName } from "@/components/SpeciesName";
@@ -62,6 +62,7 @@ export default function Sheet() {
   const [selected, setSelected] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportFolder, setExportFolder] = useState<string | null>(null);
   const pendingExport = useRef<"xlsx" | "csv" | null>(null);
 
   // Tabs stay mounted, so reload every time the Sheet tab comes into view to show newly saved rows.
@@ -118,7 +119,21 @@ export default function Sheet() {
 
   function openExport() {
     if (entries.length === 0) setFeedback("Nothing to export yet. Add an entry in Input first.");
-    else setExportOpen(true);
+    else {
+      setExportFolder(exportFolderLabel());
+      setExportOpen(true);
+    }
+  }
+
+  // The picker opens on top of this popup, so the folder can change without closing it.
+  async function changeFolder() {
+    try {
+      const folder = await chooseExportFolder();
+      if (folder !== null) setExportFolder(folder);
+    } catch (error) {
+      setExportOpen(false);
+      setFeedback(error instanceof Error ? error.message : "Unable to open the folder picker.");
+    }
   }
 
   function chooseFormat(format: "xlsx" | "csv") {
@@ -141,10 +156,10 @@ export default function Sheet() {
       const now = new Date();
       const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
       const fileName = `${project.name.trim().replace(/[^\w-]+/g, "-") || "sheet"}_${date}.${format}`;
-      const saved = format === "xlsx"
+      const folder = format === "xlsx"
         ? await saveFile(fileName, toXlsx(table), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         : await saveFile(fileName, toCsv(table), "text/csv");
-      if (saved) setFeedback(`Saved ${fileName}.`);
+      if (folder !== null) setFeedback(`Saved ${fileName} to ${folder}.`);
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "Unable to export the sheet.");
     }
@@ -315,6 +330,24 @@ export default function Sheet() {
         <View style={styles.modalOverlay}>
           <View role="dialog" aria-label="Export sheet" style={[styles.modal, { backgroundColor: c.surface }]}>
             <Text style={[styles.sectionTitle, { color: c.text }]}>Export sheet</Text>
+            <View style={[styles.folderRow, { borderColor: c.border }]}>
+              <View style={styles.folderText}>
+                <Text style={[styles.note, { color: c.muted }]}>Save to</Text>
+                <Text numberOfLines={2} style={[styles.note, { color: c.text, fontWeight: "600" }]}>
+                  {exportFolder ?? "Not set · you'll choose a folder on first export"}
+                </Text>
+              </View>
+              {canChooseExportFolder && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={exportFolder ? `Change export folder, currently ${exportFolder}` : "Choose export folder"}
+                  onPress={changeFolder}
+                  style={styles.folderChange}
+                >
+                  <Text style={[styles.note, { color: c.accent, fontWeight: "600" }]}>{exportFolder ? "Change" : "Choose"}</Text>
+                </Pressable>
+              )}
+            </View>
             <Text style={[styles.note, { color: c.muted }]}>Choose a file format.</Text>
             <Button title="Excel (.xlsx)" onPress={() => chooseFormat("xlsx")} />
             <Button title="CSV (.csv)" variant="secondary" onPress={() => chooseFormat("csv")} />
@@ -343,6 +376,9 @@ const styles = StyleSheet.create({
   modalOverlay: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.5)", justifyContent: "center", alignItems: "center", padding: 24 },
   modal: { width: "100%", maxWidth: 360, borderRadius: 16, padding: 20, gap: 12 },
   modalCancel: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  folderRow: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 8, paddingLeft: 12 },
+  folderText: { flex: 1, paddingVertical: 8 },
+  folderChange: { minHeight: 44, minWidth: 64, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
   heading: { gap: 2 },
   calculations: { gap: 10, paddingTop: 8 },
   sectionTitle: { fontSize: 18, fontWeight: "700" },
