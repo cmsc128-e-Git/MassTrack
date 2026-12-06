@@ -2,6 +2,8 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Button } from "@/components/Button";
+import { toCsv } from "@/csv";
+import { saveCsv } from "@/saveCsv";
 import { get_formula } from "@/dependencies/formulas/registry";
 import { SpeciesName } from "@/components/SpeciesName";
 import { speciesLabel } from "@/dependencies/species/species";
@@ -57,6 +59,7 @@ export default function Sheet() {
   const [document, setDocument] = useState<ProjectDocument | null>(null);
   const [sort, setSort] = useState<{ label: string; direction: Direction } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState("");
 
   // Tabs stay mounted, so reload every time the Sheet tab comes into view to show newly saved rows.
   useFocusEffect(
@@ -64,6 +67,7 @@ export default function Sheet() {
       const next = pickProject(projectId);
       if (next) setActiveProjectId(next.project.project_id);
       setDocument(next);
+      setFeedback("");
     }, [projectId]),
   );
 
@@ -107,6 +111,22 @@ export default function Sheet() {
 
   function editEntry(entry: Entry) {
     router.push({ pathname: "/sheet/[id]", params: { id: entry.entry_id, projectId: project.project_id } });
+  }
+
+  // Exports the table as shown: current sort order, raw numbers, and the summary rows.
+  async function exportCsv() {
+    const csv = toCsv([
+      columns.map((column) => column.label.replace(/\*$/, "")),
+      ...rows.map(({ entry, index }) => columns.map((column) => column.value(entry, index))),
+      ...summaries.map(({ name, label }) =>
+        columns.map((column, i) => (i === 1 ? label : column.formula ? summaryValues[name]?.[column.formula] ?? null : null))),
+    ]);
+    try {
+      const fileName = `${project.name.replace(/[^\w-]+/g, "_") || "sheet"}.csv`;
+      if (await saveCsv(fileName, csv)) setFeedback(`Saved ${fileName}.`);
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Unable to export the sheet.");
+    }
   }
 
   // Species stretches to fill wide screens; every other column keeps a fixed width so rows line up.
@@ -256,6 +276,12 @@ export default function Sheet() {
       <View style={styles.primaryAction}>
         <Button title="+ Add entry" onPress={addEntry} />
       </View>
+      {entries.length > 0 && (
+        <View style={styles.primaryAction}>
+          <Button title="Export CSV" variant="secondary" onPress={exportCsv} />
+        </View>
+      )}
+      {feedback !== "" && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: c.text }]}>{feedback}</Text>}
     </ScrollView>
   );
 }
