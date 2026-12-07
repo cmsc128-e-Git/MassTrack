@@ -1,3 +1,4 @@
+import { Link, usePathname } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import { GlassView } from "expo-glass-effect";
 import { SymbolView, type AndroidSymbol, type SFSymbol, type SymbolViewProps } from "expo-symbols";
@@ -16,6 +17,27 @@ const tabs = [
   { name: "species", title: "Species", icon: icon("leaf", "eco") },
   { name: "dictionary", title: "Formulas", icon: icon("function", "functions") },
 ];
+
+// Sheet header: Insights opens Group insights (Figma "Data sheet" frame). Shown on the Sheet list only,
+// since the Sheet stack's other screens (Edit tree, Group insights) share this header.
+function SheetActions() {
+  const c = useColors();
+  const onList = usePathname() === "/sheet";
+
+  return (
+    <View style={styles.headerActions}>
+      {onList && (
+        <Link href="/sheet/insights" asChild>
+          <Pressable style={StyleSheet.flatten([styles.insightsButton, { borderColor: c.accent }])}>
+            <SymbolView name={icon("chart.bar.fill", "bar_chart")} tintColor={c.text} size={18} />
+            <Text style={[styles.insightsLabel, { color: c.text }]}>Insights</Text>
+          </Pressable>
+        </Link>
+      )}
+      <SettingsButton />
+    </View>
+  );
+}
 
 export default function TabLayout() {
   const c = useColors();
@@ -73,7 +95,7 @@ export default function TabLayout() {
           options={{
             title,
             headerTitle: name === "input" ? "New analysis" : title,
-            headerRight: () => <SettingsButton />,
+            headerRight: () => (name === "sheet" ? <SheetActions /> : <SettingsButton />),
             tabBarButton: name === "sheet"
               ? (props) => (
                 <Pressable
@@ -125,4 +147,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 12 },
   glassPill: { position: "absolute", top: 4, borderWidth: 1, borderRadius: 36, overflow: "hidden" },
   sheetButton: { borderRadius: 24, overflow: "hidden" },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 4 },
+  insightsButton: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 12, borderWidth: 1.5, borderRadius: 12 },
+  insightsLabel: { fontSize: 14, fontWeight: "600" },
 });
