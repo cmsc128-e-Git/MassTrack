@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Button } from "@/components/Button";
 import { toCsv } from "@/csv";
@@ -72,10 +72,6 @@ export default function Sheet() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFolder, setExportFolder] = useState<string | null>(null);
   const pendingExport = useRef<"xlsx" | "csv" | null>(null);
-  // useState keeps one Animated.Value for the life of the screen (react-native-web has no useAnimatedValue).
-  const [scrollX] = useState(() => new Animated.Value(0));
-  // Clamped so the iOS bounce past the left edge doesn't pull the sticky columns off screen.
-  const stickyX = scrollX.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: "clamp" });
   const [pendingUndo, setPendingUndo] = useState<{
     projectId: string;
     snapshot: DeletedEntrySnapshot;
@@ -252,7 +248,7 @@ export default function Sheet() {
   // Species stretches to fill wide screens; every other column keeps a fixed width so rows line up.
   // # and Species stay put while the table scrolls sideways: they move right by the scroll distance,
   // on top of the other cells and filled with the row's colour so scrolled cells slide under them.
-  const cellStyle = (column: Column, i: number, rowColor: string) => [
+  const cellStyle = (column: Column, i: number, rowColor: string, stickyX: StickyX) => [
     styles.cell,
     // On phones Species is capped (long names end in "…") so the frozen columns leave room for the data.
     column.width ? { width: column.width } : compact ? styles.speciesCompact : styles.speciesCell,
@@ -308,14 +304,7 @@ export default function Sheet() {
             })}
           </View>
         ) : (
-          <Animated.ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.tableScroll}
-            contentContainerStyle={styles.tableContent}
-            scrollEventThrottle={16}
-            onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: Platform.OS !== "web" })}
-          >
+          <SideScroll>{(stickyX) => (
             <View style={[styles.table, { borderColor: c.border }]}>
               <View role="row" style={[styles.row, { backgroundColor: c.bg, borderColor: c.border }]}>
                 {columns.map((column, i) => {
@@ -326,7 +315,7 @@ export default function Sheet() {
                       role="columnheader"
                       onPress={() => toggleSort(column.label)}
                       aria-label={`${column.label}${direction ? `, sorted ${direction === "asc" ? "ascending" : "descending"}` : ""}. Tap to sort.`}
-                      style={[cellStyle(column, i, c.bg), styles.header, { color: direction ? c.accent : c.text }]}
+                      style={[cellStyle(column, i, c.bg, stickyX), styles.header, { color: direction ? c.accent : c.text }]}
                     >
                       {column.label}{direction === "asc" ? " ↑" : direction === "desc" ? " ↓" : ""}
                     </Animated.Text>
@@ -344,7 +333,7 @@ export default function Sheet() {
                   style={({ pressed }) => [styles.row, { backgroundColor: selected === entry.entry_id || pressed ? c.bg : c.surface, borderColor: selected === entry.entry_id ? c.accent : c.border }]}
                 >
                   {({ pressed }) => columns.map((column, i) => (
-                    <Animated.Text key={column.label} numberOfLines={1} style={[cellStyle(column, i, selected === entry.entry_id || pressed ? c.bg : c.surface), { color: c.text }]}>
+                    <Animated.Text key={column.label} numberOfLines={1} style={[cellStyle(column, i, selected === entry.entry_id || pressed ? c.bg : c.surface, stickyX), { color: c.text }]}>
                       {i === 1 ? <SpeciesName id={entry.species} /> : format(column.value(entry, index))}
                     </Animated.Text>
                   ))}
@@ -356,7 +345,7 @@ export default function Sheet() {
                   {columns.map((column, i) => {
                     const cell = i === 1 ? label : column.formula ? summaryValues[name]?.[column.formula] ?? null : "";
                     return (
-                      <Animated.Text key={column.label} numberOfLines={1} style={[cellStyle(column, i, c.bg), styles.header, { color: c.text }]}>
+                      <Animated.Text key={column.label} numberOfLines={1} style={[cellStyle(column, i, c.bg, stickyX), styles.header, { color: c.text }]}>
                         {format(cell)}
                       </Animated.Text>
                     );
@@ -364,7 +353,7 @@ export default function Sheet() {
                 </View>
               ))}
             </View>
-          </Animated.ScrollView>
+          )}</SideScroll>
         )}
 
         {entries.length > 0 && (!compact || grid) && (
@@ -501,6 +490,29 @@ export default function Sheet() {
         </View>
       )}
     </View>
+  );
+}
+
+type StickyX = Animated.AnimatedInterpolation<number>;
+
+// The grid's sideways scroller. It owns the scroll offset, so the offset starts at 0 whenever the grid
+// mounts (e.g. after switching to cards and back) and the frozen columns line up with a fresh scroll.
+function SideScroll({ children }: { children: (stickyX: StickyX) => ReactNode }) {
+  // useState keeps one Animated.Value per mounted grid (react-native-web has no useAnimatedValue).
+  const [scrollX] = useState(() => new Animated.Value(0));
+  // Clamped so the iOS bounce past the left edge doesn't pull the frozen columns off screen.
+  const stickyX = scrollX.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: "clamp" });
+  return (
+    <Animated.ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.tableScroll}
+      contentContainerStyle={styles.tableContent}
+      scrollEventThrottle={16}
+      onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: Platform.OS !== "web" })}
+    >
+      {children(stickyX)}
+    </Animated.ScrollView>
   );
 }
 
