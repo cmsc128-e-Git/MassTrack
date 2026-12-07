@@ -87,7 +87,7 @@ const SYMBOLS: ReferenceEntry[] = [
   {"id":"π","symbol":"π","name":"Pi","unit":"none","description":"The circle constant used to calculate basal area.","kind":"Symbols"},
 ];
 
-const TABS: ReferenceTab[] = ["Symbols", "Formulas"];
+const TABS: ReferenceTab[] = ["Formulas", "Symbols"];
 
 export default function Formulas() {
   const c = useColors();
