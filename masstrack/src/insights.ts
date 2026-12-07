@@ -11,6 +11,11 @@ export function groupBy<T>(rows: readonly T[], key: (row: T) => string): [string
   return [...groups];
 }
 
+// Plot numbers repeat across sites, and site names across locations, so a group keeps every part that tells it apart.
+type Place = { name: string; location: string; plotNumber: string };
+export const plotParts = (site?: Place) => (site ? [site.plotNumber, site.name, site.location] : ["No plot"]);
+export const siteParts = (site?: Place) => (site ? [site.name, site.location] : ["No site"]);
+
 // Axis ticks from 0 with at most 3 even steps of 1, 2 or 5 × 10ⁿ (1,323 → 0, 500, 1000, 1500).
 export function niceTicks(max: number, minStep = 0): number[] {
   if (!(max > 0)) return [0];

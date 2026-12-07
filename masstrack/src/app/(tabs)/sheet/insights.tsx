@@ -5,18 +5,18 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Button } from "@/components/Button";
 import { get_formula } from "@/dependencies/formulas/registry";
 import { get_species_info } from "@/dependencies/species/species";
-import { groupBy, histogram, niceTicks } from "@/insights";
+import { groupBy, histogram, niceTicks, plotParts, siteParts } from "@/insights";
 import type { Entry, ProjectDocument, SurveySite } from "@/projects/model";
 import { entryResults } from "@/projects/recompute";
 import { loadActiveProjectId, loadProject } from "@/projects/storage";
 import { useColors } from "@/theme";
 
-// What rows can be grouped by. The key is also the bar's label.
+// What rows can be grouped by. Rows match when all their parts match; the parts joined are the bar's label.
 // A row's plot and site come from the saved calculation it was recorded in.
-const GROUPINGS: { label: string; plural: string; key: (entry: Entry, site?: SurveySite) => string }[] = [
-  { label: "Species", plural: "species", key: (entry) => get_species_info(entry.species)?.commonName ?? entry.species },
-  { label: "Plot", plural: "plots", key: (_, site) => site?.plotNumber || "No plot" },
-  { label: "Site", plural: "sites", key: (_, site) => site?.name || "No site" },
+const GROUPINGS: { label: string; plural: string; parts: (entry: Entry, site?: SurveySite) => string[] }[] = [
+  { label: "Species", plural: "species", parts: (entry) => [get_species_info(entry.species)?.commonName ?? entry.species] },
+  { label: "Plot", plural: "plots", parts: (_, site) => plotParts(site) },
+  { label: "Site", plural: "sites", parts: (_, site) => siteParts(site) },
 ];
 const STATS = ["Total", "Mean", "Count"] as const;
 const PLOT = 130; // tallest bar, px
@@ -128,7 +128,9 @@ export default function Insights() {
   for (const batch of document?.project.data_block.calculations ?? []) {
     if (batch.site) for (const id of batch.entry_ids) sites.set(id, batch.site);
   }
-  const groups = groupBy(entries, (entry) => grouping.key(entry, sites.get(entry.entry_id)));
+  // JSON keeps the parts separate, so "North" + "Los Baños" never collides with a name that contains a separator.
+  const groups = groupBy(entries, (entry) => JSON.stringify(grouping.parts(entry, sites.get(entry.entry_id))))
+    .map(([key, rows]): [string, Entry[]] => [(JSON.parse(key) as string[]).filter(Boolean).join(" · "), rows]);
   const bars: Bar[] = groups.map(([label, rows]) => {
     if (stat === "Count") return { label, value: rows.length };
     const values = valuesOf(rows);
@@ -144,7 +146,7 @@ export default function Insights() {
       <Heading />
       <Text style={[styles.note, { color: c.text }]}>
         Displayed sheet records · {trees(entries.length)}{"\n"}
-        {symbol}: {all.length ? `${oneDecimal(total(all))} ${unit}` : "—"} ·{groups.length} {groups.length === 1 ? grouping.label.toLowerCase() : grouping.plural}
+        {symbol}: {all.length ? `${oneDecimal(total(all))} ${unit}` : "—"} · {groups.length} {groups.length === 1 ? grouping.label.toLowerCase() : grouping.plural}
       </Text>
 
       <View style={styles.field}>
@@ -226,8 +228,8 @@ export default function Insights() {
 
       <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
         <Text style={[styles.cardTitle, { color: c.text }]}>Measurements by {grouping.label.toLowerCase()}</Text>
-        {groups.map(([label, rows]) => (
-          <View key={label} style={styles.group}>
+        {groups.map(([label, rows], i) => (
+          <View key={i} style={styles.group}>
             <Text style={[styles.label, { color: c.text }]}>{label} · {trees(rows.length)}</Text>
             {([["DBH", "cm", rows.map((entry) => entry.dbh_cm)], ["Height", "m", rows.map((entry) => entry.height_m)]] as const).map(([field, unit, raw]) => (
               <View key={field} style={styles.statRow}>
