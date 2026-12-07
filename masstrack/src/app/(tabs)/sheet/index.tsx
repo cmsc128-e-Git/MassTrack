@@ -379,34 +379,7 @@ export default function Sheet() {
             <Text key={formula} style={[styles.note, { color: c.muted }]}>* Calculated: {definition.expression}. Read-only; add rows in Input.</Text>
           ) : null;
         })}
-        {calculations.length > 0 && (
-          <View style={styles.calculations}>
-            <Text style={[styles.sectionTitle, { color: c.text }]}>Saved calculations</Text>
-            {calculations.map((calculation) => (
-              <View key={calculation.calculation_id} style={[styles.calculation, { borderColor: c.border }]}>
-                <Text style={[styles.calculationTitle, { color: c.text }]}>
-                  <SpeciesName id={calculation.species} /> · {calculation.entry_ids.length} {calculation.entry_ids.length === 1 ? "individual" : "individuals"}
-                </Text>
-                <Text style={{ color: c.text }}>{siteLabel(calculation.site)}</Text>
-                {calculation.site && <Text style={{ color: c.muted }}>{calculation.site.location} · {calculation.site.samplingMethod}</Text>}
-                {calculation.equations.map((equation) => {
-                  const values = calculation.results[equation] ?? [];
-                  const label = equation === "basal_area"
-                    ? "Basal area per individual"
-                    : equation === "average"
-                      ? "Average basal area"
-                      : equation === "add"
-                        ? "Total basal area"
-                        : equation;
-                  const value = equation === "basal_area"
-                    ? values.map((result) => result.toFixed(2)).join(", ")
-                    : values[0]?.toFixed(2) ?? "—";
-                  return <Text key={equation} style={[styles.calculationResult, { color: c.muted }]}>{label}: {value} cm²</Text>;
-                })}
-              </View>
-            ))}
-          </View>
-        )}
+        
         <View style={styles.primaryAction}>
           <Button title="+ Add entry" onPress={addEntry} />
         </View>
