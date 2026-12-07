@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Button } from "@/components/Button";
 import { toCsv } from "@/csv";
 import { canChooseExportFolder, chooseExportFolder, exportFolderLabel, saveFile } from "@/saveFile";
@@ -72,6 +72,10 @@ export default function Sheet() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFolder, setExportFolder] = useState<string | null>(null);
   const pendingExport = useRef<"xlsx" | "csv" | null>(null);
+  // useState keeps one Animated.Value for the life of the screen (react-native-web has no useAnimatedValue).
+  const [scrollX] = useState(() => new Animated.Value(0));
+  // Clamped so the iOS bounce past the left edge doesn't pull the sticky columns off screen.
+  const stickyX = scrollX.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: "clamp" });
   const [pendingUndo, setPendingUndo] = useState<{
     projectId: string;
     snapshot: DeletedEntrySnapshot;
@@ -246,11 +250,16 @@ export default function Sheet() {
   }
 
   // Species stretches to fill wide screens; every other column keeps a fixed width so rows line up.
-  const cellStyle = (column: Column, i: number) => [
+  // # and Species stay put while the table scrolls sideways: they move right by the scroll distance,
+  // on top of the other cells and filled with the row's colour so scrolled cells slide under them.
+  const cellStyle = (column: Column, i: number, rowColor: string) => [
     styles.cell,
-    column.width ? { width: column.width } : styles.speciesCell,
+    // On phones Species is capped (long names end in "…") so the frozen columns leave room for the data.
+    column.width ? { width: column.width } : compact ? styles.speciesCompact : styles.speciesCell,
     i !== 1 && styles.numericCell,
     column.formula && [styles.calculated, { backgroundColor: c.bg }],
+    i < 2 && { transform: [{ translateX: stickyX }], zIndex: 1, backgroundColor: rowColor },
+    i === 1 && [styles.frozenEdge, { borderColor: c.border }],
   ];
 
   return (
@@ -299,21 +308,28 @@ export default function Sheet() {
             })}
           </View>
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tableScroll} contentContainerStyle={styles.tableContent}>
+          <Animated.ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.tableScroll}
+            contentContainerStyle={styles.tableContent}
+            scrollEventThrottle={16}
+            onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: Platform.OS !== "web" })}
+          >
             <View style={[styles.table, { borderColor: c.border }]}>
               <View role="row" style={[styles.row, { backgroundColor: c.bg, borderColor: c.border }]}>
                 {columns.map((column, i) => {
                   const direction = sort?.label === column.label ? sort.direction : null;
                   return (
-                    <Text
+                    <Animated.Text
                       key={column.label}
                       role="columnheader"
                       onPress={() => toggleSort(column.label)}
                       aria-label={`${column.label}${direction ? `, sorted ${direction === "asc" ? "ascending" : "descending"}` : ""}. Tap to sort.`}
-                      style={[cellStyle(column, i), styles.header, { color: direction ? c.accent : c.text }]}
+                      style={[cellStyle(column, i, c.bg), styles.header, { color: direction ? c.accent : c.text }]}
                     >
                       {column.label}{direction === "asc" ? " ↑" : direction === "desc" ? " ↓" : ""}
-                    </Text>
+                    </Animated.Text>
                   );
                 })}
               </View>
@@ -327,10 +343,10 @@ export default function Sheet() {
                   onPress={() => selected === entry.entry_id ? editEntry(entry) : setSelected(entry.entry_id)}
                   style={({ pressed }) => [styles.row, { backgroundColor: selected === entry.entry_id || pressed ? c.bg : c.surface, borderColor: selected === entry.entry_id ? c.accent : c.border }]}
                 >
-                  {columns.map((column, i) => (
-                    <Text key={column.label} numberOfLines={1} style={[cellStyle(column, i), { color: c.text }]}>
+                  {({ pressed }) => columns.map((column, i) => (
+                    <Animated.Text key={column.label} numberOfLines={1} style={[cellStyle(column, i, selected === entry.entry_id || pressed ? c.bg : c.surface), { color: c.text }]}>
                       {i === 1 ? <SpeciesName id={entry.species} /> : format(column.value(entry, index))}
-                    </Text>
+                    </Animated.Text>
                   ))}
 
                 </Pressable>
@@ -340,15 +356,15 @@ export default function Sheet() {
                   {columns.map((column, i) => {
                     const cell = i === 1 ? label : column.formula ? summaryValues[name]?.[column.formula] ?? null : "";
                     return (
-                      <Text key={column.label} numberOfLines={1} style={[cellStyle(column, i), styles.header, { color: c.text }]}>
+                      <Animated.Text key={column.label} numberOfLines={1} style={[cellStyle(column, i, c.bg), styles.header, { color: c.text }]}>
                         {format(cell)}
-                      </Text>
+                      </Animated.Text>
                     );
                   })}
                 </View>
               ))}
             </View>
-          </ScrollView>
+          </Animated.ScrollView>
         )}
 
         {entries.length > 0 && (!compact || grid) && (
@@ -521,6 +537,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth },
   cell: { paddingHorizontal: 10, paddingVertical: 14, fontSize: 14 },
   speciesCell: { flex: 1, minWidth: 160 },
+  speciesCompact: { width: 128 },
+  // Shows where the frozen columns end.
+  frozenEdge: { borderRightWidth: StyleSheet.hairlineWidth },
   header: { fontSize: 13, fontWeight: "700" },
   numericCell: { textAlign: "right" },
   calculated: { fontWeight: "700" },
