@@ -261,19 +261,24 @@ export function loadProjects(): ProjectDocument[] {
 }
 
 function readProjectIds(): string[] {
-  const value = storage.getItemSync(PROJECT_INDEX_KEY);
-  if (value === null) return [];
-
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(value);
+    const parsed: unknown = JSON.parse(storage.getItemSync(PROJECT_INDEX_KEY) ?? "");
+    if (Array.isArray(parsed) && parsed.every((id): id is string => typeof id === "string")) {
+      return parsed;
+    }
   } catch {
-    return [];
+    // Missing or unreadable index: rebuilt below.
   }
-  if (!Array.isArray(parsed) || !parsed.every((id): id is string => typeof id === "string")) {
-    return [];
-  }
-  return parsed;
+  // Rebuild the index from the saved projects, so a bad index never hides them
+  // and the next save doesn't overwrite it with only the new project.
+  const projectIds = storage
+    .getAllKeysSync()
+    .filter((key) => key.startsWith(PROJECT_KEY_PREFIX) && !key.startsWith(INPUT_DRAFT_KEY_PREFIX))
+    .map((key) => key.slice(PROJECT_KEY_PREFIX.length))
+    .filter((projectId) => loadProject(projectId) !== null);
+  // Save the repaired index so later reads don't scan and parse every stored project again.
+  storage.setItemSync(PROJECT_INDEX_KEY, JSON.stringify(projectIds));
+  return projectIds;
 }
 
 function parseProjectDocument(value: string): ProjectDocument | null {
