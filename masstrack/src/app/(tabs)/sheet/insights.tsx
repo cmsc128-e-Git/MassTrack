@@ -11,12 +11,13 @@ import { entryResults } from "@/projects/recompute";
 import { loadActiveProjectId, loadProject } from "@/projects/storage";
 import { useColors } from "@/theme";
 
-// What rows can be grouped by. Rows match when all their parts match; the parts joined are the bar's label.
+// What rows can be grouped by. Rows match when all their parts match.
+// Parts are shown apart, each under its field name, since a name can itself contain "·" or a comma.
 // A row's plot and site come from the saved calculation it was recorded in.
-const GROUPINGS: { label: string; plural: string; parts: (entry: Entry, site?: SurveySite) => string[] }[] = [
-  { label: "Species", plural: "species", parts: (entry) => [get_species_info(entry.species)?.commonName ?? entry.species] },
-  { label: "Plot", plural: "plots", parts: (_, site) => plotParts(site) },
-  { label: "Site", plural: "sites", parts: (_, site) => siteParts(site) },
+const GROUPINGS: { label: string; plural: string; fields: string[]; parts: (entry: Entry, site?: SurveySite) => string[] }[] = [
+  { label: "Species", plural: "species", fields: ["Species"], parts: (entry) => [get_species_info(entry.species)?.commonName ?? entry.species] },
+  { label: "Plot", plural: "plots", fields: ["Plot", "Site", "Location"], parts: (_, site) => plotParts(site) },
+  { label: "Site", plural: "sites", fields: ["Site", "Location"], parts: (_, site) => siteParts(site) },
 ];
 const STATS = ["Total", "Mean", "Count"] as const;
 const PLOT = 130; // tallest bar, px
@@ -35,30 +36,38 @@ function describe(raw: readonly (number | null)[], unit: string) {
   return `Mean ${oneDecimal(mean)} ${unit}${range}${skipped ? ` · ${skipped} not recorded` : ""}`;
 }
 
-type Bar = { label: string; value: number | null };
+// label is read aloud; lines are stacked under the bar, one per field.
+type Bar = { label: string; lines: string[]; value: number | null };
 
 // Vertical bars over 0-based gridlines; scrolls sideways when there are more groups than fit.
 function Bars({ bars, ticks, width, faded }: { bars: Bar[]; ticks: number[]; width: number; faded?: boolean }) {
   const c = useColors();
   const top = ticks.at(-1) || 1;
-  const y = (value: number) => LINE + (value / top) * PLOT;
+  const below = LINE * Math.max(1, ...bars.map((bar) => bar.lines.length));
+  const y = (value: number) => below + (value / top) * PLOT;
+  const height = { height: PLOT + LINE + below + 8 };
 
   return (
-    <View style={styles.chart}>
+    <View style={[styles.chart, height]}>
       <View style={styles.yAxis}>
         {ticks.map((tick) => (
           <Text key={tick} style={[styles.tick, { bottom: y(tick) - 8, color: c.muted }]}>{round(tick)}</Text>
         ))}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fill} contentContainerStyle={styles.plot}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fill} contentContainerStyle={[styles.plot, height]}>
         {ticks.map((tick) => (
           <View key={tick} style={[styles.gridline, { bottom: y(tick), backgroundColor: c.border }]} />
         ))}
-        {bars.map(({ label, value }, i) => (
+        {bars.map(({ label, lines, value }, i) => (
           <View key={i} accessible accessibilityLabel={`${label}: ${value === null ? "no value" : round(value)}`} style={[styles.column, { minWidth: width + 8 }]}>
             <Text style={[styles.small, { color: c.text }]}>{value === null ? "—" : round(value)}</Text>
             <View style={{ width, height: ((value ?? 0) / top) * PLOT, borderRadius: 4, backgroundColor: c.accent, opacity: faded ? 0.35 : 1 }} />
-            <Text numberOfLines={1} style={[styles.small, { color: c.text }]}>{label}</Text>
+            {/* Same height for every bar, so bars with fewer label lines still sit on the 0 gridline. */}
+            <View style={{ height: below - 2 }}>
+              {lines.map((line, j) => (
+                <Text key={j} numberOfLines={1} style={[styles.small, { color: j ? c.muted : c.text }]}>{line}</Text>
+              ))}
+            </View>
           </View>
         ))}
       </ScrollView>
@@ -130,11 +139,14 @@ export default function Insights() {
   }
   // JSON keeps the parts separate, so "North" + "Los Baños" never collides with a name that contains a separator.
   const groups = groupBy(entries, (entry) => JSON.stringify(grouping.parts(entry, sites.get(entry.entry_id))))
-    .map(([key, rows]): [string, Entry[]] => [(JSON.parse(key) as string[]).filter(Boolean).join(" · "), rows]);
-  const bars: Bar[] = groups.map(([label, rows]) => {
-    if (stat === "Count") return { label, value: rows.length };
+    .map(([key, rows]): [string[], Entry[]] => [(JSON.parse(key) as string[]).map((part) => part || "—"), rows]);
+  // Read aloud with field names after the first part: "North · Upper, location Laguna".
+  const spoken = (parts: string[]) => parts.map((part, i) => (i ? `${grouping.fields[i].toLowerCase()} ${part}` : part)).join(", ");
+  const bars: Bar[] = groups.map(([parts, rows]) => {
+    const label = spoken(parts);
+    if (stat === "Count") return { label, lines: parts, value: rows.length };
     const values = valuesOf(rows);
-    return { label, value: values.length ? get_formula(stat === "Total" ? "add" : "average")!.calculate(...values) : null };
+    return { label, lines: parts, value: values.length ? get_formula(stat === "Total" ? "add" : "average")!.calculate(...values) : null };
   });
   const maxBar = Math.max(0, ...bars.map((bar) => bar.value ?? 0));
   const all = valuesOf(entries);
@@ -219,7 +231,7 @@ export default function Insights() {
       <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
         <Text style={[styles.cardTitle, { color: c.text }]}>DBH distribution · {trees(entries.length)}</Text>
         <Bars
-          bars={dbh.bins.map(({ from, to, count }) => ({ label: `${from}–<${to}`, value: count }))}
+          bars={dbh.bins.map(({ from, to, count }) => ({ label: `${from} to under ${to} cm`, lines: [`${from}–<${to}`], value: count }))}
           ticks={niceTicks(Math.max(...dbh.bins.map((bin) => bin.count)), 1)}
           width={36}
         />
@@ -228,13 +240,17 @@ export default function Insights() {
 
       <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
         <Text style={[styles.cardTitle, { color: c.text }]}>Measurements by {grouping.label.toLowerCase()}</Text>
-        {groups.map(([label, rows], i) => (
+        {groups.map(([[first, ...rest], rows], i) => (
           <View key={i} style={styles.group}>
-            <Text style={[styles.label, { color: c.text }]}>{label} · {trees(rows.length)}</Text>
-            {([["DBH", "cm", rows.map((entry) => entry.dbh_cm)], ["Height", "m", rows.map((entry) => entry.height_m)]] as const).map(([field, unit, raw]) => (
+            <Text style={[styles.label, { color: c.text }]}>{first} · {trees(rows.length)}</Text>
+            {[
+              ...rest.map((part, j) => [grouping.fields[j + 1], part]),
+              ["DBH", describe(rows.map((entry) => entry.dbh_cm), "cm")],
+              ["Height", describe(rows.map((entry) => entry.height_m), "m")],
+            ].map(([field, text]) => (
               <View key={field} style={styles.statRow}>
                 <Text style={[styles.note, styles.statName, { color: c.muted }]}>{field}</Text>
-                <Text style={[styles.note, styles.fill, { color: c.text }]}>{describe(raw, unit)}</Text>
+                <Text style={[styles.note, styles.fill, { color: c.text }]}>{text}</Text>
               </View>
             ))}
           </View>
@@ -264,7 +280,7 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 14, fontWeight: "700" },
   group: { gap: 2 },
   statRow: { flexDirection: "row", gap: 8 },
-  statName: { width: 52 },
+  statName: { width: 68 },
   chart: { flexDirection: "row", height: PLOT + 2 * LINE + 8 },
   yAxis: { width: 34 },
   tick: { position: "absolute", right: 4, fontSize: 12, lineHeight: 16 },
