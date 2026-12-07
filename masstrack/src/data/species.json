@@ -1,10 +1,36 @@
 {
-  "Platypus": {
+  "Mango (Mangifera indica)": {
+    "category": "Tree",
+    "desc": "A fruit tree with a dense, rounded crown.",
+    "traits": ["Long, narrow leaves that droop from the twigs", "Fleshy fruit surrounding a single large stone"]
+  },
+  "Narra (Pterocarpus indicus)": {
+    "category": "Tree",
+    "desc": "Narra is a tropical tree with a spreading crown and compound leaves. It produces small yellow flowers and rounded, winged seed pods.",
+    "traits": ["Compound leaves", "Clusters of yellow flowers", "Round, winged seed pods"]
+  },
+  "Talisay (Terminalia catappa)": {
+    "category": "Tree",
+    "desc": "A tree with spreading branches arranged in tiers.",
+    "traits": ["Broad leaves clustered near twig tips", "Leaves can turn red before falling", "Flattened fruit with a stony core"]
+  },
+  "Mahogany (Swietenia macrophylla)": {
+    "category": "Tree",
+    "desc": "Big-leaf mahogany is a tropical tree with compound leaves and large, woody fruit capsules that release winged seeds.",
+    "traits": ["Compound leaves", "Woody fruit capsules", "Winged seeds"]
+  },
+  "Gmelina (Gmelina arborea)": {
+    "category": "Tree",
+    "desc": "Gmelina is a fast-growing tree with broad, opposite leaves and fleshy fruits that turn yellow as they ripen.",
+    "traits": ["Opposite leaves", "Fleshy fruits"]
+  },
+  "Falcata (Falcataria moluccana)": {
+    "category": "Tree",
+    "desc": "Falcata is a fast-growing tree with fine, feathery leaves and flat seed pods.",
+    "traits": ["Bipinnate leaves", "Flat seed pods"]
+  },
+  "Platypus (Ornithorhynchus anatinus)": {
     "desc": "An egg-laying mammal native to eastern Australia.",
-    "traits": [
-      "Egg-laying mammal",
-      "Semi-aquatic",
-      "Venomous spur on the hind foot"
-    ]
+    "traits": ["Egg-laying mammal", "Semi-aquatic", "Venomous spur on the hind foot"]
   }
 }

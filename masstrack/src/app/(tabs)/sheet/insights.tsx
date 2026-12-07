@@ -4,14 +4,20 @@ import { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Button } from "@/components/Button";
 import { get_formula } from "@/dependencies/formulas/registry";
+import { get_species_info } from "@/dependencies/species/species";
 import { groupBy, histogram, niceTicks } from "@/insights";
 import type { Entry, ProjectDocument } from "@/projects/model";
 import { entryResults } from "@/projects/recompute";
 import { loadActiveProjectId, loadProject } from "@/projects/storage";
 import { useColors } from "@/theme";
 
-// What rows can be grouped by. Entries only store species today; add plot or site here once they do.
-const GROUPINGS = [{ label: "Species", key: (entry: Entry) => entry.species }];
+// What rows can be grouped by: the key groups rows, name labels the bar.
+// ponytail: species only; plot and site live on each entry's calculation now, add them here next.
+const GROUPINGS = [{
+  label: "Species",
+  key: (entry: Entry) => entry.species,
+  name: (id: string) => get_species_info(id)?.commonName ?? id,
+}];
 const STATS = ["Total", "Mean", "Count"] as const;
 const PLOT = 130; // tallest bar, px
 const LINE = 19; // value label above a bar, name label below it
@@ -37,14 +43,30 @@ function Bars({ bars, ticks, width, faded }: { bars: Bar[]; ticks: number[]; wid
         {ticks.map((tick) => (
           <View key={tick} style={[styles.gridline, { bottom: y(tick), backgroundColor: c.border }]} />
         ))}
-        {bars.map(({ label, value }) => (
-          <View key={label} accessible accessibilityLabel={`${label}: ${value === null ? "no value" : round(value)}`} style={[styles.column, { minWidth: width + 8 }]}>
+        {bars.map(({ label, value }, i) => (
+          <View key={i} accessible accessibilityLabel={`${label}: ${value === null ? "no value" : round(value)}`} style={[styles.column, { minWidth: width + 8 }]}>
             <Text style={[styles.small, { color: c.text }]}>{value === null ? "—" : round(value)}</Text>
             <View style={{ width, height: ((value ?? 0) / top) * PLOT, borderRadius: 4, backgroundColor: c.accent, opacity: faded ? 0.35 : 1 }} />
             <Text numberOfLines={1} style={[styles.small, { color: c.text }]}>{label}</Text>
           </View>
         ))}
       </ScrollView>
+    </View>
+  );
+}
+
+// In-page header like the Edit tree screen, since the Sheet stack hides its own header.
+function Heading() {
+  const c = useColors();
+  const router = useRouter();
+  const back = () => (router.canGoBack() ? router.back() : router.replace("/sheet"));
+
+  return (
+    <View style={styles.heading}>
+      <Pressable role="button" aria-label="Back to Sheet" onPress={back} style={styles.back}>
+        <SymbolView name={{ ios: "chevron.left", android: "chevron_left", web: "chevron_left" }} tintColor={c.text} size={24} />
+      </Pressable>
+      <Text role="heading" style={[styles.headingTitle, { color: c.text }]}>Group insights</Text>
     </View>
   );
 }
@@ -67,13 +89,16 @@ export default function Insights() {
   const entries = document?.project.data_block.entries ?? [];
   if (entries.length === 0) {
     return (
-      <View style={[styles.emptyScreen, { backgroundColor: c.bg }]}>
-        <Text style={[styles.title, { color: c.text }]}>No entries yet</Text>
-        <Text style={[styles.note, styles.center, { color: c.muted }]}>
-          Measure an individual in Input, then come back to compare groups.
-        </Text>
-        <View style={styles.action}>
-          <Button title="+ Add entry" onPress={() => router.navigate("/input")} />
+      <View style={[styles.screen, { backgroundColor: c.bg }]}>
+        <View style={styles.content}><Heading /></View>
+        <View style={styles.emptyScreen}>
+          <Text style={[styles.title, { color: c.text }]}>No entries yet</Text>
+          <Text style={[styles.note, styles.center, { color: c.muted }]}>
+            Measure an individual in Input, then come back to compare groups.
+          </Text>
+          <View style={styles.action}>
+            <Button title="+ Add entry" onPress={() => router.navigate("/input")} />
+          </View>
         </View>
       </View>
     );
@@ -89,7 +114,8 @@ export default function Insights() {
   const total = (values: number[]) => get_formula("add")!.calculate(...values);
 
   const groups = groupBy(entries, grouping.key);
-  const bars: Bar[] = groups.map(([label, rows]) => {
+  const bars: Bar[] = groups.map(([key, rows]) => {
+    const label = grouping.name(key);
     if (stat === "Count") return { label, value: rows.length };
     const values = valuesOf(rows);
     return { label, value: values.length ? get_formula(stat === "Total" ? "add" : "average")!.calculate(...values) : null };
@@ -101,6 +127,7 @@ export default function Insights() {
 
   return (
     <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={styles.content}>
+      <Heading />
       <Text style={[styles.note, { color: c.text }]}>
         Displayed sheet records · {trees(entries.length)}{"\n"}
         {symbol}: {all.length ? total(all).toLocaleString(undefined, { maximumFractionDigits: 1 }) : "—"} {unit} · {groups.length} {grouping.label.toLowerCase()}
@@ -183,6 +210,10 @@ export default function Insights() {
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1, alignSelf: "center", width: "100%", maxWidth: 720, padding: 16, gap: 12, paddingBottom: 32 },
+  screen: { flex: 1 },
+  heading: { flexDirection: "row", alignItems: "center", gap: 4, marginLeft: -12 },
+  back: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  headingTitle: { fontSize: 22, fontWeight: "700" },
   note: { fontSize: 14, lineHeight: 20 },
   center: { textAlign: "center" },
   field: { gap: 8 },

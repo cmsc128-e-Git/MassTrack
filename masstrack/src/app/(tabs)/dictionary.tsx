@@ -1,6 +1,6 @@
 
-import { useMemo, useState } from "react";
-import { useRouter } from "expo-router";
+import { useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   Pressable,
   ScrollView,
@@ -16,15 +16,15 @@ import { find_formula, get_formula } from "@/dependencies/formulas/registry";
 const icon = (ios: string, android: string) =>
   ({ ios, android, web: android }) as SymbolViewProps["name"];
 
-type DictionaryTab = "Symbols" | "Formulas";
+type ReferenceTab = "Symbols" | "Formulas";
 
-type DictionaryEntry = {
+type ReferenceEntry = {
   id: string;
   symbol: string;
   name: string;
   unit: string;
   description: string;
-  kind: DictionaryTab;
+  kind: ReferenceTab;
   expression?: string;
   formulaName?: string;
   usedIn?: string;
@@ -34,15 +34,15 @@ type DictionaryEntry = {
   source?: string;
 };
 
-const SYMBOLS: DictionaryEntry[] = [
+const SYMBOLS: ReferenceEntry[] = [
   {
     id: "D",
     symbol: "D",
-    name: "Diameter at breast height",
+    name: "Diameter at breast height (DBH)",
     unit: "cm",
     description: "The diameter of a tree trunk measured at breast height.",
     kind: "Symbols",
-    usedIn: "Step 4 · Compute",
+    usedIn: "Compute",
   },
   {
     id: "H",
@@ -65,87 +65,60 @@ const SYMBOLS: DictionaryEntry[] = [
     symbol: "BA",
     name: "Basal area",
     unit: "cm²",
-    description: "The cross-sectional area of a tree trunk at breast height.",
+    description: "The calculator uses diameter in centimetres. A 10 cm trunk has a basal area of 78.54 cm².",
     kind: "Symbols",
-    expression: "BA = π × (D / 2)²",
-    usedIn: "Step 4 · Compute",
+    expression: get_formula("basal_area")?.expression,
+    usedIn: "Compute",
   },
   {
     id: "AGB",
     symbol: "AGB",
     name: "Above-ground biomass",
-    unit: "kg · calculated output",
+    unit: "kg",
     description: "Above-ground biomass is not currently calculated by MassTrack.",
     kind: "Symbols",
   },
+  {"id":"BAᵢ","symbol":"BAᵢ","name":"Basal area of individual i","unit":"cm²","description":"The basal area for one measured individual.","kind":"Symbols"},
+  {"id":"TBA","symbol":"TBA","name":"Total basal area","unit":"cm²","description":"The sum of the basal areas of all measured individuals.","kind":"Symbols"},
+  {"id":"BĀ","symbol":"BĀ","name":"Average basal area","unit":"cm²","description":"The total basal area divided by the number of individuals.","kind":"Symbols"},
+  {"id":"n","symbol":"n","name":"Number of individuals","unit":"count","description":"The number of individuals in the calculation.","kind":"Symbols"},
+  {"id":"i","symbol":"i","name":"Individual index","unit":"none","description":"Identifies one individual in a sum.","kind":"Symbols"},
+  {"id":"Σ","symbol":"Σ","name":"Summation","unit":"none","description":"Adds the value for each individual in the group.","kind":"Symbols"},
+  {"id":"π","symbol":"π","name":"Pi","unit":"none","description":"The circle constant used to calculate basal area.","kind":"Symbols"},
 ];
 
-const TABS: DictionaryTab[] = ["Symbols", "Formulas"];
+const TABS: ReferenceTab[] = ["Symbols", "Formulas"];
 
-export default function Dictionary() {
+export default function Formulas() {
   const c = useColors();
   const router = useRouter();
 
+  const [searchFocused, setSearchFocused] = useState(false);
   const [query, setQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<DictionaryTab>("Symbols");
-  const [expandedId, setExpandedId] = useState<string | null>("AGB");
+  const { category } = useLocalSearchParams<{ category?: string }>();
+  const activeTab = TABS.find((tab) => tab === category) ?? "Formulas";
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  // Retrieve the actual registered formula definitions.
-  const formulas = useMemo(
-    () => [get_formula("add"), get_formula("average"), get_formula("basal_area")].filter(
-      (formula) => formula !== undefined,
-    ),
-    [],
+  const q = query.trim().toLocaleLowerCase().replaceAll("_", " ");
+  const formulas: ReferenceEntry[] = find_formula("").map((formula) => ({
+    id: formula.name,
+    symbol: formula.symbol ?? "ƒ",
+    name: formula.name === "add" ? "Total basal area" : formula.name === "average" ? "Average basal area" : "Basal area",
+    unit: formula.unit ?? "",
+    usedIn: "Compute",
+    description: formula.description,
+    kind: "Formulas",
+    expression: formula.expression,
+    formulaName: formula.name,
+    inputsLabel: formula.inputsLabel,
+    output: formula.output,
+    dependsOn: formula.dependsOn,
+    source: formula.source,
+  }));
+  const results = (activeTab === "Formulas" ? formulas : SYMBOLS).filter((entry) =>
+    [entry.symbol, entry.name, entry.description, entry.unit, entry.expression, entry.inputsLabel, entry.output, entry.formulaName]
+      .some((value) => value?.toLocaleLowerCase().replaceAll("_", " ").includes(q)),
   );
-
-  const results = useMemo<DictionaryEntry[]>(() => {
-    const q = query.trim().toLocaleLowerCase();
-
-    if (activeTab === "Formulas") {
-      return formulas
-        .filter((formula) => {
-          if (!q) return true;
-
-          // Also allow partial formula-name searches through the registry.
-          const matchedNames = find_formula(q).map((item) => item.name);
-          return (
-            matchedNames.includes(formula.name) ||
-            [formula.description, formula.inputsLabel, formula.output, formula.dependsOn, formula.source]
-              .some((value) => value.toLocaleLowerCase().includes(q))
-          );
-        })
-        .map((formula) => ({
-          id: formula.name,
-          symbol: "ƒ",
-          name: formula.name,
-          unit: "Function · numeric output",
-          description: formula.description,
-          kind: "Formulas" as DictionaryTab,
-          expression: formula.expression ?? `${formula.name}(...values)`,
-          formulaName: formula.name,
-          inputsLabel: formula.inputsLabel,
-          output: formula.output,
-          dependsOn: formula.dependsOn,
-          source: formula.source,
-        }));
-    }
-
-    return SYMBOLS.filter((entry) => {
-      if (!q) return true;
-
-      return [
-        entry.symbol,
-        entry.name,
-        entry.unit,
-        entry.description,
-        entry.expression ?? "",
-        entry.inputsLabel ?? "",
-        entry.output ?? "",
-        entry.dependsOn ?? "",
-        entry.source ?? "",
-      ].some((value) => value.toLocaleLowerCase().includes(q));
-    });
-  }, [activeTab, formulas, query]);
 
   return (
     <ScrollView
@@ -153,42 +126,10 @@ export default function Dictionary() {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={styles.headingRow}>
-        <Text style={[styles.heading, { color: c.text }]}>
-          Formula dictionary
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Help"
-          onPress={() =>
-            setExpandedId((current) =>
-              current === "help" ? null : "help",
-            )
-          }
-          style={styles.helpButton}
-        >
-          <Text style={[styles.helpText, { color: c.muted }]}>Help</Text>
-        </Pressable>
-      </View>
-
-      {expandedId === "help" && (
-        <View
-          style={[
-            styles.helpCard,
-            { backgroundColor: c.surface, borderColor: c.border },
-          ]}
-        >
-          <Text style={[styles.description, { color: c.text }]}>
-            Search by name or symbol. Select a category, then expand an entry
-            to view its definition, units, and related calculations.
-          </Text>
-        </View>
-      )}
-
       <View
         style={[
           styles.search,
-          { backgroundColor: c.surface, borderColor: c.border },
+          { backgroundColor: c.surface, borderColor: searchFocused ? c.accent : c.inputBorder, borderWidth: searchFocused ? 2 : 1 },
         ]}
       >
         <SymbolView
@@ -197,6 +138,8 @@ export default function Dictionary() {
           size={20}
         />
         <TextInput
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
           value={query}
           onChangeText={setQuery}
           placeholder="Search symbol or formula"
@@ -222,7 +165,9 @@ export default function Dictionary() {
         )}
       </View>
 
-      <View style={[styles.tabs, { borderColor: c.border }]}>
+      <Text style={[styles.description, { color: c.muted }]}>Tap an entry to see its definition, units, or formula.</Text>
+
+      <View accessibilityRole="tablist" style={styles.tabs}>
         {TABS.map((tab) => {
           const selected = activeTab === tab;
 
@@ -232,20 +177,21 @@ export default function Dictionary() {
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               onPress={() => {
-                setActiveTab(tab);
+                router.setParams({ category: tab });
                 setExpandedId(null);
               }}
               style={[
                 styles.tab,
                 {
-                  borderBottomColor: selected ? c.accent : "transparent",
+                  borderColor: selected ? c.accent : c.border,
+                  backgroundColor: selected ? c.accent : c.surface,
                 },
               ]}
             >
               <Text
                 style={[
                   styles.tabText,
-                  { color: selected ? c.accent : c.text },
+                  { color: selected ? c.onAccent : c.text },
                 ]}
               >
                 {tab}
@@ -372,14 +318,14 @@ export default function Dictionary() {
                   {"formulaName" in entry && entry.formulaName && (
                     <View style={styles.example}>
                       <Text style={[styles.exampleTitle, { color: c.text }]}>
-                        Try an example
+                        Example
                       </Text>
                       <Text style={[styles.description, { color: c.muted }]}>
                         {entry.formulaName === "add"
                           ? "add(2, 3, 5) = 10"
                           : entry.formulaName === "average"
                             ? "average(2, 4, 6) = 4"
-                            : "basal_area(10) = 78.54"}
+                            : "10 cm diameter → 78.54 cm²"}
                       </Text>
                     </View>
                   )}
@@ -395,7 +341,7 @@ export default function Dictionary() {
                         style={styles.openButton}
                       >
                         <Text style={[styles.openText, { color: c.text }]}>
-                          Open in calculator
+                          Open Input
                         </Text>
                         <SymbolView
                           name={icon(
@@ -453,33 +399,9 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     width: "100%",
     maxWidth: 920,
-    padding: 20,
+    padding: 16,
     gap: 14,
     paddingBottom: 32,
-  },
-  headingRow: {
-    minHeight: 40,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  heading: {
-    fontSize: 24,
-    fontWeight: "700",
-  },
-  helpButton: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: "flex-end",
-    justifyContent: "center",
-  },
-  helpText: {
-    fontSize: 14,
-  },
-  helpCard: {
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 14,
   },
   search: {
     flexDirection: "row",
@@ -502,18 +424,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  tabs: {
-    flexDirection: "row",
-    borderBottomWidth: 1,
-  },
-  tab: {
-    flex: 1,
-    minHeight: 46,
-    paddingHorizontal: 8,
-    borderBottomWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  tabs: { flexDirection: "row", gap: 8 },
+  tab: { flex: 1, minHeight: 48, justifyContent: "center", alignItems: "center", borderWidth: 1, borderRadius: 8 },
   tabText: {
     fontSize: 14,
     fontWeight: "600",
