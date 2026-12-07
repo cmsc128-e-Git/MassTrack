@@ -261,23 +261,25 @@ export function loadProjects(): ProjectDocument[] {
 }
 
 function readProjectIds(): string[] {
+  let indexed: string[] = [];
   try {
     const parsed: unknown = JSON.parse(storage.getItemSync(PROJECT_INDEX_KEY) ?? "");
     if (Array.isArray(parsed) && parsed.every((id): id is string => typeof id === "string")) {
-      return parsed;
+      indexed = parsed;
     }
   } catch {
-    // Missing or unreadable index: rebuilt below.
+    // Missing or unreadable index: the stored projects below fill it in.
   }
-  // Rebuild the index from the saved projects, so a bad index never hides them
-  // and the next save doesn't overwrite it with only the new project.
-  const projectIds = storage
+  // Add saved projects the index lost: a bad index, or one an older version
+  // overwrote with only the newest project. Deleted projects are stored empty, so they stay out.
+  const missing = storage
     .getAllKeysSync()
     .filter((key) => key.startsWith(PROJECT_KEY_PREFIX) && !key.startsWith(INPUT_DRAFT_KEY_PREFIX))
     .map((key) => key.slice(PROJECT_KEY_PREFIX.length))
-    .filter((projectId) => loadProject(projectId) !== null);
-  // Save the repaired index so later reads don't scan and parse every stored project again.
-  storage.setItemSync(PROJECT_INDEX_KEY, JSON.stringify(projectIds));
+    .filter((projectId) => !indexed.includes(projectId) && loadProject(projectId) !== null);
+  const projectIds = [...indexed, ...missing];
+  // Save the repaired index so later reads don't parse these projects again.
+  if (missing.length > 0) storage.setItemSync(PROJECT_INDEX_KEY, JSON.stringify(projectIds));
   return projectIds;
 }
 
