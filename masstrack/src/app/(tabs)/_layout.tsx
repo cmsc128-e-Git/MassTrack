@@ -43,9 +43,9 @@ export default function TabLayout() {
   const c = useColors();
   const dark = useScheme() === "dark";
   const { bottom, left, right } = useSafeAreaInsets();
-  const sheetGradient = dark
-    ? "linear-gradient(135deg, #c4d67a 0%, #a8c35e 100%)"
-    : "linear-gradient(135deg, #1e6033 0%, #397b4c 100%)";
+  // Figma BottomNav: a 64pt pill 8pt below the bar's top, with the 56pt tabs inset 4pt inside it.
+  // The pill sits above the home indicator / gesture area, with at least 8pt under it.
+  const below = Math.max(bottom, 8);
 
   return (
     <Tabs
@@ -62,7 +62,7 @@ export default function TabLayout() {
               {
                 left: left + 12,
                 right: right + 12,
-                bottom: bottom + 4,
+                bottom: below,
                 borderColor: c.border,
                 backgroundColor: dark ? "rgba(30,30,30,0.84)" : "rgba(255,255,255,0.84)",
               },
@@ -76,15 +76,20 @@ export default function TabLayout() {
             />
           </View>
         ),
-        // Keep the 64pt touch area clear of the home-indicator while the glass pill floats above it.
         tabBarStyle: {
-          height: 64 + bottom,
-          paddingTop: 8,
-          paddingBottom: bottom,
-          paddingHorizontal: Math.max(left, right) + 12,
-          backgroundColor: "transparent",
+          height: 8 + 64 + below,
+          paddingTop: 12,
+          paddingBottom: below + 4,
+          // 12pt to the pill, then 6pt (3pt padding + 3pt margin) to the first tab, as in Figma.
+          paddingHorizontal: Math.max(left, right) + 15,
+          // Same colour as the screens, so the strip around the pill doesn't show as a separate band.
+          backgroundColor: c.bg,
           borderTopWidth: 0,
+          elevation: 0,
         },
+        // Every selected tab gets the same tinted pill behind its icon and label (Figma "Sheet" tab).
+        tabBarActiveBackgroundColor: `${c.accent}26`,
+        tabBarItemStyle: styles.tab,
         tabBarIconStyle: styles.pill,
       }}
     >
@@ -96,24 +101,11 @@ export default function TabLayout() {
             title,
             headerTitle: name === "input" ? "New analysis" : title,
             headerRight: () => (name === "sheet" ? <SheetActions /> : <SettingsButton />),
-            tabBarButton: name === "sheet"
-              ? (props) => (
-                <Pressable
-                  {...props}
-                  ref={undefined}
-                  style={[
-                    props.style,
-                    styles.sheetButton,
-                    props["aria-selected"] && { backgroundImage: sheetGradient },
-                  ]}
-                />
-              )
-              : undefined,
             tabBarIcon: ({ focused, color }) => (
               <View style={styles.pill}>
                 <SymbolView
                   name={icon}
-                  tintColor={focused ? (name === "sheet" ? c.onAccent : c.accent) : color}
+                  tintColor={focused ? c.accent : color}
                   size={22}
                 />
               </View>
@@ -124,8 +116,10 @@ export default function TabLayout() {
                   style={[
                     styles.label,
                     {
-                      color: focused ? (name === "sheet" ? c.onAccent : c.accent) : color,
+                      color: focused ? c.accent : color,
                       fontWeight: focused ? "600" : "400",
+                      // Underline marks the current tab without relying on colour alone.
+                      textDecorationLine: focused ? "underline" : "none",
                     },
                   ]}
                 >
@@ -145,8 +139,8 @@ const styles = StyleSheet.create({
   pill: { width: 52, height: 28, alignItems: "center", justifyContent: "center" },
   labelWrap: { minWidth: 52, minHeight: 20, alignItems: "center", gap: 3 },
   label: { fontSize: 12 },
-  glassPill: { position: "absolute", top: 4, borderWidth: 1, borderRadius: 36, overflow: "hidden" },
-  sheetButton: { borderRadius: 24, overflow: "hidden" },
+  glassPill: { position: "absolute", top: 8, borderWidth: 1, borderRadius: 36, overflow: "hidden" },
+  tab: { marginHorizontal: 3, borderRadius: 28, overflow: "hidden" },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 4 },
   insightsButton: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 12, borderWidth: 1.5, borderRadius: 12 },
   insightsLabel: { fontSize: 14, fontWeight: "600" },
