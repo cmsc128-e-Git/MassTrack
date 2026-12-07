@@ -17,4 +17,7 @@ assert.equal(width, 5);
 assert.deepEqual(bins.map((b) => [b.from, b.count]), [[20, 2], [25, 2], [30, 2], [35, 1], [40, 1]]);
 assert.equal(histogram([0.5, 100]).width, 20, "wide spreads use wider bins");
 assert.deepEqual(histogram([]).bins, []);
+const wide = histogram([5, 3500]);
+assert.equal(wide.width, 1000, "keeps widening past 500");
+assert.ok(wide.bins.length <= 6, "never more than 6 bins");
 console.log("insights ok");

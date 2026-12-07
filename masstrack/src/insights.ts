@@ -19,12 +19,15 @@ export function niceTicks(max: number, minStep = 0): number[] {
   return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
 }
 
-// 5 cm bins like the wireframe, widened when the spread would need more than 6 bars.
+// 5 cm bins like the wireframe, widened 10, 20, 50, 100, 200… until the spread fits in 6 bars.
 export function histogram(values: readonly number[]) {
   if (values.length === 0) return { width: 5, bins: [] };
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const width = [5, 10, 20, 50, 100].find((w) => Math.floor(max / w) - Math.floor(min / w) < 6) ?? 500;
+  let width = 5;
+  for (let i = 0; Math.floor(max / width) - Math.floor(min / width) >= 6; i++) {
+    width = [10, 20, 50][i % 3] * 10 ** Math.floor(i / 3);
+  }
   const first = Math.floor(min / width);
   const bins = Array.from({ length: Math.floor(max / width) - first + 1 }, (_, i) => (
     { from: (first + i) * width, to: (first + i + 1) * width, count: 0 }

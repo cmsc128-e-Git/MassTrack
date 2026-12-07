@@ -6,23 +6,34 @@ import { Button } from "@/components/Button";
 import { get_formula } from "@/dependencies/formulas/registry";
 import { get_species_info } from "@/dependencies/species/species";
 import { groupBy, histogram, niceTicks } from "@/insights";
-import type { Entry, ProjectDocument } from "@/projects/model";
+import type { Entry, ProjectDocument, SurveySite } from "@/projects/model";
 import { entryResults } from "@/projects/recompute";
 import { loadActiveProjectId, loadProject } from "@/projects/storage";
 import { useColors } from "@/theme";
 
-// What rows can be grouped by: the key groups rows, name labels the bar.
-// ponytail: species only; plot and site live on each entry's calculation now, add them here next.
-const GROUPINGS = [{
-  label: "Species",
-  key: (entry: Entry) => entry.species,
-  name: (id: string) => get_species_info(id)?.commonName ?? id,
-}];
+// What rows can be grouped by. The key is also the bar's label.
+// A row's plot and site come from the saved calculation it was recorded in.
+const GROUPINGS: { label: string; plural: string; key: (entry: Entry, site?: SurveySite) => string }[] = [
+  { label: "Species", plural: "species", key: (entry) => get_species_info(entry.species)?.commonName ?? entry.species },
+  { label: "Plot", plural: "plots", key: (_, site) => site?.plotNumber || "No plot" },
+  { label: "Site", plural: "sites", key: (_, site) => site?.name || "No site" },
+];
 const STATS = ["Total", "Mean", "Count"] as const;
 const PLOT = 130; // tallest bar, px
 const LINE = 19; // value label above a bar, name label below it
 
 const round = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: n < 10 ? 2 : 0 });
+const oneDecimal = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+
+// Mean and range of one measured field, skipping rows where it wasn't recorded and saying how many were skipped.
+function describe(raw: readonly (number | null)[], unit: string) {
+  const values = raw.filter((value): value is number => Number.isFinite(value));
+  if (values.length === 0) return "Not recorded";
+  const mean = get_formula("average")!.calculate(...values);
+  const range = values.length > 1 ? ` · range ${oneDecimal(Math.min(...values))}–${oneDecimal(Math.max(...values))} ${unit}` : "";
+  const skipped = raw.length - values.length;
+  return `Mean ${oneDecimal(mean)} ${unit}${range}${skipped ? ` · ${skipped} not recorded` : ""}`;
+}
 
 type Bar = { label: string; value: number | null };
 
@@ -104,8 +115,8 @@ export default function Insights() {
     );
   }
 
-  // ponytail: charts the first computed result (basal area today); pick AGB first once it's in the registry.
-  const name = entries.flatMap((entry) => Object.keys(entryResults(entry)))[0];
+  // ponytail: charts basal area, the only per-tree result today; switch to AGB once its verified formula is in the registry.
+  const name = "basal_area";
   const formula = get_formula(name);
   const symbol = formula?.symbol ?? name;
   const unit = formula?.unit ?? "";
@@ -113,9 +124,12 @@ export default function Insights() {
   const valuesOf = (rows: Entry[]) => rows.map((entry) => entryResults(entry)[name]).filter(Number.isFinite);
   const total = (values: number[]) => get_formula("add")!.calculate(...values);
 
-  const groups = groupBy(entries, grouping.key);
-  const bars: Bar[] = groups.map(([key, rows]) => {
-    const label = grouping.name(key);
+  const sites = new Map<string, SurveySite>();
+  for (const batch of document?.project.data_block.calculations ?? []) {
+    if (batch.site) for (const id of batch.entry_ids) sites.set(id, batch.site);
+  }
+  const groups = groupBy(entries, (entry) => grouping.key(entry, sites.get(entry.entry_id)));
+  const bars: Bar[] = groups.map(([label, rows]) => {
     if (stat === "Count") return { label, value: rows.length };
     const values = valuesOf(rows);
     return { label, value: values.length ? get_formula(stat === "Total" ? "add" : "average")!.calculate(...values) : null };
@@ -130,7 +144,7 @@ export default function Insights() {
       <Heading />
       <Text style={[styles.note, { color: c.text }]}>
         Displayed sheet records · {trees(entries.length)}{"\n"}
-        {symbol}: {all.length ? total(all).toLocaleString(undefined, { maximumFractionDigits: 1 }) : "—"} {unit} · {groups.length} {grouping.label.toLowerCase()}
+        {symbol}: {all.length ? `${oneDecimal(total(all))} ${unit}` : "—"} ·{groups.length} {groups.length === 1 ? grouping.label.toLowerCase() : grouping.plural}
       </Text>
 
       <View style={styles.field}>
@@ -165,6 +179,7 @@ export default function Insights() {
             style={[styles.select, { backgroundColor: c.surface, borderColor: c.border }]}
           >
             <Text style={[styles.selectText, { color: c.text }]}>{option.label}</Text>
+            {option === grouping && <SymbolView name={{ ios: "checkmark", android: "check", web: "check" }} tintColor={c.accent} size={20} />}
           </Pressable>
         ))}
       </View>
@@ -192,7 +207,11 @@ export default function Insights() {
         <Text style={[styles.cardTitle, { color: c.text }]}>
           {stat === "Count" ? "Trees" : `${stat === "Total" ? "" : "Mean "}${symbol}`} by {grouping.label.toLowerCase()}{stat === "Count" ? "" : ` · ${unit} (rounded)`}
         </Text>
-        <Bars bars={bars} ticks={niceTicks(maxBar, stat === "Count" ? 1 : 0)} width={48} faded />
+        {stat !== "Count" && all.length === 0 ? (
+          <Text style={[styles.note, { color: c.muted }]}>No {symbol} results saved in these rows yet. Count and the DBH chart still work.</Text>
+        ) : (
+          <Bars bars={bars} ticks={niceTicks(maxBar, stat === "Count" ? 1 : 0)} width={48} faded />
+        )}
       </View>
 
       <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
@@ -203,6 +222,21 @@ export default function Insights() {
           width={36}
         />
         <Text style={[styles.small, styles.center, { color: c.muted }]}>DBH (cm) · {dbh.width} cm bins</Text>
+      </View>
+
+      <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
+        <Text style={[styles.cardTitle, { color: c.text }]}>Measurements by {grouping.label.toLowerCase()}</Text>
+        {groups.map(([label, rows]) => (
+          <View key={label} style={styles.group}>
+            <Text style={[styles.label, { color: c.text }]}>{label} · {trees(rows.length)}</Text>
+            {([["DBH", "cm", rows.map((entry) => entry.dbh_cm)], ["Height", "m", rows.map((entry) => entry.height_m)]] as const).map(([field, unit, raw]) => (
+              <View key={field} style={styles.statRow}>
+                <Text style={[styles.note, styles.statName, { color: c.muted }]}>{field}</Text>
+                <Text style={[styles.note, styles.fill, { color: c.text }]}>{describe(raw, unit)}</Text>
+              </View>
+            ))}
+          </View>
+        ))}
       </View>
     </ScrollView>
   );
@@ -226,6 +260,9 @@ const styles = StyleSheet.create({
   chip: { minHeight: 44, borderWidth: 1, borderRadius: 22, paddingHorizontal: 14, justifyContent: "center" },
   card: { borderWidth: 1, borderRadius: 12, padding: 14, gap: 12 },
   cardTitle: { fontSize: 14, fontWeight: "700" },
+  group: { gap: 2 },
+  statRow: { flexDirection: "row", gap: 8 },
+  statName: { width: 52 },
   chart: { flexDirection: "row", height: PLOT + 2 * LINE + 8 },
   yAxis: { width: 34 },
   tick: { position: "absolute", right: 4, fontSize: 12, lineHeight: 16 },
