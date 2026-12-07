@@ -82,6 +82,7 @@ export default function Sheet() {
     deletedAt: number;
   } | null>(null);
   const [secondsRemaining, setSecondsRemaining] = useState(10);
+  const [restoreToast, setRestoreToast] = useState(false);
 
   // Tabs stay mounted, so reload every time the Sheet tab comes into view to show newly saved rows.
   useFocusEffect(
@@ -132,6 +133,17 @@ export default function Sheet() {
     return () => clearInterval(interval);
   }, [pendingUndo]);
 
+  // Automatically dismiss the restoration success popup.
+  useEffect(() => {
+    if (!restoreToast) return;
+
+    const timeout = setTimeout(() => {
+      setRestoreToast(false);
+    }, 3000);
+
+    return () => clearTimeout(timeout);
+}, [restoreToast]);
+
   // Restore the deleted tree and its original calculation memberships.
   function undoDelete() {
     if (!pendingUndo) return;
@@ -149,7 +161,7 @@ export default function Sheet() {
       setDocument(restored);
       clearPendingDeletedEntry();
       setPendingUndo(null);
-      setFeedback("Tree restored successfully.");
+      setRestoreToast(true);
     } catch (error) {
       setFeedback(
         error instanceof Error
@@ -497,6 +509,27 @@ export default function Sheet() {
                 },
               ]}
             />
+          </View>
+        </View>
+      )}
+
+      {restoreToast && (
+        <View
+          style={[
+            styles.undoToast,
+            {
+              backgroundColor: c.surface,
+              borderColor: c.border,
+            },
+          ]}
+          accessibilityLiveRegion="polite"
+        >
+          <View style={styles.undoToastContent}>
+            <View style={styles.undoToastText}>
+              <Text style={[styles.undoToastTitle, { color: c.text }]}>
+                Tree restored successfully
+              </Text>
+            </View>
           </View>
         </View>
       )}
