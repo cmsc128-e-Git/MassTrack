@@ -271,11 +271,14 @@ function readProjectIds(): string[] {
   }
   // Rebuild the index from the saved projects, so a bad index never hides them
   // and the next save doesn't overwrite it with only the new project.
-  return storage
+  const projectIds = storage
     .getAllKeysSync()
     .filter((key) => key.startsWith(PROJECT_KEY_PREFIX) && !key.startsWith(INPUT_DRAFT_KEY_PREFIX))
     .map((key) => key.slice(PROJECT_KEY_PREFIX.length))
     .filter((projectId) => loadProject(projectId) !== null);
+  // Save the repaired index so later reads don't scan and parse every stored project again.
+  storage.setItemSync(PROJECT_INDEX_KEY, JSON.stringify(projectIds));
+  return projectIds;
 }
 
 function parseProjectDocument(value: string): ProjectDocument | null {
