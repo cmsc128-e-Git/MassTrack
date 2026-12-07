@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Button } from "@/components/Button";
 import { toCsv } from "@/csv";
@@ -10,7 +10,15 @@ import { SpeciesName } from "@/components/SpeciesName";
 import { speciesLabel } from "@/dependencies/species/species";
 import type { Entry, ProjectDocument, SurveySite } from "@/projects/model";
 import { calculateSheetSummaries, entryResults } from "@/projects/recompute";
-import { loadActiveProjectId, loadProject, setActiveProjectId } from "@/projects/storage";
+import {
+  clearPendingDeletedEntry,
+  loadActiveProjectId,
+  loadPendingDeletedEntry,
+  loadProject,
+  restoreDeletedEntry,
+  setActiveProjectId,
+  type DeletedEntrySnapshot,
+} from "@/projects/storage";
 import { sortRows, type Cell, type Direction } from "@/sortRows";
 import { useColors } from "@/theme";
 
@@ -64,6 +72,12 @@ export default function Sheet() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFolder, setExportFolder] = useState<string | null>(null);
   const pendingExport = useRef<"xlsx" | "csv" | null>(null);
+  const [pendingUndo, setPendingUndo] = useState<{
+    projectId: string;
+    snapshot: DeletedEntrySnapshot;
+    deletedAt: number;
+  } | null>(null);
+  const [secondsRemaining, setSecondsRemaining] = useState(10);
 
   // Tabs stay mounted, so reload every time the Sheet tab comes into view to show newly saved rows.
   useFocusEffect(
@@ -72,8 +86,74 @@ export default function Sheet() {
       if (next) setActiveProjectId(next.project.project_id);
       setDocument(next);
       setFeedback("");
+
+      const pending = loadPendingDeletedEntry();
+
+      if (pending && pending.projectId === next?.project.project_id) {
+        setPendingUndo(pending);
+        setSecondsRemaining(
+          Math.max(
+            0,
+            Math.ceil((pending.deletedAt + 10_000 - Date.now()) / 1000),
+          ),
+        );
+      } else {
+        setPendingUndo(null);
+      }
     }, [projectId]),
   );
+
+  // Keep the undo countdown running while the deletion popup is visible.
+  useEffect(() => {
+    if (!pendingUndo) return;
+
+    const updateCountdown = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((pendingUndo.deletedAt + 10_000 - Date.now()) / 1000),
+      );
+
+      setSecondsRemaining(remaining);
+
+      if (remaining <= 0) {
+        clearPendingDeletedEntry();
+        setPendingUndo(null);
+      }
+    };
+
+    updateCountdown();
+
+    const interval = setInterval(updateCountdown, 250);
+
+    return () => clearInterval(interval);
+  }, [pendingUndo]);
+
+  // Restore the deleted tree and its original calculation memberships.
+  function undoDelete() {
+    if (!pendingUndo) return;
+
+    try {
+      const restored = restoreDeletedEntry(
+        pendingUndo.projectId,
+        pendingUndo.snapshot,
+      );
+
+      if (!restored) {
+        throw new Error("Unable to restore the deleted tree.");
+      }
+
+      setDocument(restored);
+      clearPendingDeletedEntry();
+      setPendingUndo(null);
+      setFeedback("Tree restored successfully.");
+    } catch (error) {
+      setFeedback(
+        error instanceof Error
+          ? error.message
+          : "Unable to restore the deleted tree.",
+      );
+    }
+  }
 
   if (!document) {
     return (
@@ -174,190 +254,237 @@ export default function Sheet() {
   ];
 
   return (
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.heading}>
-        <Text style={[styles.projectName, { color: c.text }]} numberOfLines={1}>{project.name}</Text>
-        <Text style={[styles.note, { color: c.muted }]}>
-          {entries.length} {entries.length === 1 ? "entry" : "entries"} · saved on this device
-        </Text>
-      </View>
-
-      {compact && entries.length > 0 && <Button variant="secondary" title={grid ? "Show individual cards" : "Show sortable grid"} onPress={() => setGrid(!grid)} />}
-      {entries.length === 0 ? (
-        <Text style={[styles.note, { color: c.muted }]}>No entries yet. Measure an individual in Input to add the first row.</Text>
-      ) : compact && !grid ? (
-        <View style={styles.mobileEntries}>
-          {rows.map(({entry, index}) => {
-            const expanded = expandedId === entry.entry_id;
-            const site = sites.get(entry.entry_id);
-            return (
-              <View key={entry.entry_id} style={[styles.mobileEntry, { borderColor: c.border, backgroundColor: c.surface }]}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded }}
-                  onPress={() => setExpandedId(expanded ? null : entry.entry_id)}
-                  style={({ pressed }) => [styles.entryBody, { opacity: pressed ? 0.7 : 1 }]}
-                >
-                  <Text style={[styles.calculationTitle, { color: c.text }]}>{index + 1}. <SpeciesName id={entry.species} /></Text>
-                  <View style={styles.metrics}>
-                    <Text style={{ color: c.text }}>DBH {format(entry.dbh_cm)} cm</Text>
-                    <Text style={{ color: c.text }}>Basal area {format(entryResults(entry).basal_area ?? null)} cm²</Text>
-                  </View>
-                  <Text style={{ color: c.accent }}>{expanded ? "Hide details" : "Show details"}</Text>
-                </Pressable>
-                {expanded && (
-                  <View style={styles.entryDetails}>
-                    <Button title={`Edit tree ${index + 1}`} onPress={() => editEntry(entry)} />
-                    <Text style={{ color: c.text }}>{site ? site.name + " · Plot " + site.plotNumber : "Site not recorded"}</Text>
-                    {site && <Text style={{ color: c.muted }}>{site.location} · {site.samplingMethod}</Text>}
-                    <Text style={{ color: c.muted }}>Height {entry.height_m === null ? "not recorded" : entry.height_m + " m"}</Text>
-                  </View>
-                )}
-              </View>
-            );
-          })}
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.heading}>
+          <Text style={[styles.projectName, { color: c.text }]} numberOfLines={1}>{project.name}</Text>
+          <Text style={[styles.note, { color: c.muted }]}>
+            {entries.length} {entries.length === 1 ? "entry" : "entries"} · saved on this device
+          </Text>
         </View>
-      ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tableScroll} contentContainerStyle={styles.tableContent}>
-          <View style={[styles.table, { borderColor: c.border }]}>
-            <View role="row" style={[styles.row, { backgroundColor: c.bg, borderColor: c.border }]}>
-              {columns.map((column, i) => {
-                const direction = sort?.label === column.label ? sort.direction : null;
-                return (
-                  <Text
-                    key={column.label}
-                    role="columnheader"
-                    onPress={() => toggleSort(column.label)}
-                    aria-label={`${column.label}${direction ? `, sorted ${direction === "asc" ? "ascending" : "descending"}` : ""}. Tap to sort.`}
-                    style={[cellStyle(column, i), styles.header, { color: direction ? c.accent : c.text }]}
-                  >
-                    {column.label}{direction === "asc" ? " ↑" : direction === "desc" ? " ↓" : ""}
-                  </Text>
-                );
-              })}
-            </View>
-            {rows.map(({ entry, index }) => (
-              <Pressable
-                key={entry.entry_id}
-                role="button"
-                accessibilityLabel={`Tree ${index + 1}, ${speciesLabel(entry.species)}, DBH ${entry.dbh_cm} centimetres`}
-                accessibilityState={{ selected: selected === entry.entry_id }}
-                accessibilityHint={selected === entry.entry_id ? "Open the editor" : "Select to edit this tree"}
-                onPress={() => selected === entry.entry_id ? editEntry(entry) : setSelected(entry.entry_id)}
-                style={({ pressed }) => [styles.row, { backgroundColor: selected === entry.entry_id || pressed ? c.bg : c.surface, borderColor: selected === entry.entry_id ? c.accent : c.border }]}
-              >
-                {columns.map((column, i) => (
-                  <Text key={column.label} numberOfLines={1} style={[cellStyle(column, i), { color: c.text }]}>
-                    {i === 1 ? <SpeciesName id={entry.species} /> : format(column.value(entry, index))}
-                  </Text>
-                ))}
 
-              </Pressable>
-            ))}
-            {summaries.map(({ name, label }) => (
-              <View key={name} role="row" style={[styles.row, { backgroundColor: c.bg, borderColor: c.border }]}>
+        {compact && entries.length > 0 && <Button variant="secondary" title={grid ? "Show individual cards" : "Show sortable grid"} onPress={() => setGrid(!grid)} />}
+        {entries.length === 0 ? (
+          <Text style={[styles.note, { color: c.muted }]}>No entries yet. Measure an individual in Input to add the first row.</Text>
+        ) : compact && !grid ? (
+          <View style={styles.mobileEntries}>
+            {rows.map(({entry, index}) => {
+              const expanded = expandedId === entry.entry_id;
+              const site = sites.get(entry.entry_id);
+              return (
+                <View key={entry.entry_id} style={[styles.mobileEntry, { borderColor: c.border, backgroundColor: c.surface }]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded }}
+                    onPress={() => setExpandedId(expanded ? null : entry.entry_id)}
+                    style={({ pressed }) => [styles.entryBody, { opacity: pressed ? 0.7 : 1 }]}
+                  >
+                    <Text style={[styles.calculationTitle, { color: c.text }]}>{index + 1}. <SpeciesName id={entry.species} /></Text>
+                    <View style={styles.metrics}>
+                      <Text style={{ color: c.text }}>DBH {format(entry.dbh_cm)} cm</Text>
+                      <Text style={{ color: c.text }}>Basal area {format(entryResults(entry).basal_area ?? null)} cm²</Text>
+                    </View>
+                    <Text style={{ color: c.accent }}>{expanded ? "Hide details" : "Show details"}</Text>
+                  </Pressable>
+                  {expanded && (
+                    <View style={styles.entryDetails}>
+                      <Button title={`Edit tree ${index + 1}`} onPress={() => editEntry(entry)} />
+                      <Text style={{ color: c.text }}>{site ? site.name + " · Plot " + site.plotNumber : "Site not recorded"}</Text>
+                      {site && <Text style={{ color: c.muted }}>{site.location} · {site.samplingMethod}</Text>}
+                      <Text style={{ color: c.muted }}>Height {entry.height_m === null ? "not recorded" : entry.height_m + " m"}</Text>
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        ) : (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tableScroll} contentContainerStyle={styles.tableContent}>
+            <View style={[styles.table, { borderColor: c.border }]}>
+              <View role="row" style={[styles.row, { backgroundColor: c.bg, borderColor: c.border }]}>
                 {columns.map((column, i) => {
-                  const cell = i === 1 ? label : column.formula ? summaryValues[name]?.[column.formula] ?? null : "";
+                  const direction = sort?.label === column.label ? sort.direction : null;
                   return (
-                    <Text key={column.label} numberOfLines={1} style={[cellStyle(column, i), styles.header, { color: c.text }]}>
-                      {format(cell)}
+                    <Text
+                      key={column.label}
+                      role="columnheader"
+                      onPress={() => toggleSort(column.label)}
+                      aria-label={`${column.label}${direction ? `, sorted ${direction === "asc" ? "ascending" : "descending"}` : ""}. Tap to sort.`}
+                      style={[cellStyle(column, i), styles.header, { color: direction ? c.accent : c.text }]}
+                    >
+                      {column.label}{direction === "asc" ? " ↑" : direction === "desc" ? " ↓" : ""}
                     </Text>
                   );
                 })}
               </View>
+              {rows.map(({ entry, index }) => (
+                <Pressable
+                  key={entry.entry_id}
+                  role="button"
+                  accessibilityLabel={`Tree ${index + 1}, ${speciesLabel(entry.species)}, DBH ${entry.dbh_cm} centimetres`}
+                  accessibilityState={{ selected: selected === entry.entry_id }}
+                  accessibilityHint={selected === entry.entry_id ? "Open the editor" : "Select to edit this tree"}
+                  onPress={() => selected === entry.entry_id ? editEntry(entry) : setSelected(entry.entry_id)}
+                  style={({ pressed }) => [styles.row, { backgroundColor: selected === entry.entry_id || pressed ? c.bg : c.surface, borderColor: selected === entry.entry_id ? c.accent : c.border }]}
+                >
+                  {columns.map((column, i) => (
+                    <Text key={column.label} numberOfLines={1} style={[cellStyle(column, i), { color: c.text }]}>
+                      {i === 1 ? <SpeciesName id={entry.species} /> : format(column.value(entry, index))}
+                    </Text>
+                  ))}
+
+                </Pressable>
+              ))}
+              {summaries.map(({ name, label }) => (
+                <View key={name} role="row" style={[styles.row, { backgroundColor: c.bg, borderColor: c.border }]}>
+                  {columns.map((column, i) => {
+                    const cell = i === 1 ? label : column.formula ? summaryValues[name]?.[column.formula] ?? null : "";
+                    return (
+                      <Text key={column.label} numberOfLines={1} style={[cellStyle(column, i), styles.header, { color: c.text }]}>
+                        {format(cell)}
+                      </Text>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        )}
+
+        {entries.length > 0 && (!compact || grid) && (
+          selectedEntry ? <Button title={`Edit selected tree · ${selectedEntry.index + 1}`} variant="secondary" onPress={() => editEntry(selectedEntry.entry)} /> :
+            <Text style={[styles.note, { color: c.muted }]}>Select a row to edit its measurements.</Text>
+        )}
+
+        {results.map(({ formula }) => {
+          const definition = formula ? get_formula(formula) : undefined;
+          return definition?.expression ? (
+            <Text key={formula} style={[styles.note, { color: c.muted }]}>* Calculated: {definition.expression}. Read-only; add rows in Input.</Text>
+          ) : null;
+        })}
+        {calculations.length > 0 && (
+          <View style={styles.calculations}>
+            <Text style={[styles.sectionTitle, { color: c.text }]}>Saved calculations</Text>
+            {calculations.map((calculation) => (
+              <View key={calculation.calculation_id} style={[styles.calculation, { borderColor: c.border }]}>
+                <Text style={[styles.calculationTitle, { color: c.text }]}>
+                  <SpeciesName id={calculation.species} /> · {calculation.entry_ids.length} {calculation.entry_ids.length === 1 ? "individual" : "individuals"}
+                </Text>
+                <Text style={{ color: c.text }}>{siteLabel(calculation.site)}</Text>
+                {calculation.site && <Text style={{ color: c.muted }}>{calculation.site.location} · {calculation.site.samplingMethod}</Text>}
+                {calculation.equations.map((equation) => {
+                  const values = calculation.results[equation] ?? [];
+                  const label = equation === "basal_area"
+                    ? "Basal area per individual"
+                    : equation === "average"
+                      ? "Average basal area"
+                      : equation === "add"
+                        ? "Total basal area"
+                        : equation;
+                  const value = equation === "basal_area"
+                    ? values.map((result) => result.toFixed(2)).join(", ")
+                    : values[0]?.toFixed(2) ?? "—";
+                  return <Text key={equation} style={[styles.calculationResult, { color: c.muted }]}>{label}: {value} cm²</Text>;
+                })}
+              </View>
             ))}
           </View>
-        </ScrollView>
-      )}
-
-      {entries.length > 0 && (!compact || grid) && (
-        selectedEntry ? <Button title={`Edit selected tree · ${selectedEntry.index + 1}`} variant="secondary" onPress={() => editEntry(selectedEntry.entry)} /> :
-          <Text style={[styles.note, { color: c.muted }]}>Select a row to edit its measurements.</Text>
-      )}
-
-      {results.map(({ formula }) => {
-        const definition = formula ? get_formula(formula) : undefined;
-        return definition?.expression ? (
-          <Text key={formula} style={[styles.note, { color: c.muted }]}>* Calculated: {definition.expression}. Read-only; add rows in Input.</Text>
-        ) : null;
-      })}
-      {calculations.length > 0 && (
-        <View style={styles.calculations}>
-          <Text style={[styles.sectionTitle, { color: c.text }]}>Saved calculations</Text>
-          {calculations.map((calculation) => (
-            <View key={calculation.calculation_id} style={[styles.calculation, { borderColor: c.border }]}>
-              <Text style={[styles.calculationTitle, { color: c.text }]}>
-                <SpeciesName id={calculation.species} /> · {calculation.entry_ids.length} {calculation.entry_ids.length === 1 ? "individual" : "individuals"}
-              </Text>
-              <Text style={{ color: c.text }}>{siteLabel(calculation.site)}</Text>
-              {calculation.site && <Text style={{ color: c.muted }}>{calculation.site.location} · {calculation.site.samplingMethod}</Text>}
-              {calculation.equations.map((equation) => {
-                const values = calculation.results[equation] ?? [];
-                const label = equation === "basal_area"
-                  ? "Basal area per individual"
-                  : equation === "average"
-                    ? "Average basal area"
-                    : equation === "add"
-                      ? "Total basal area"
-                      : equation;
-                const value = equation === "basal_area"
-                  ? values.map((result) => result.toFixed(2)).join(", ")
-                  : values[0]?.toFixed(2) ?? "—";
-                return <Text key={equation} style={[styles.calculationResult, { color: c.muted }]}>{label}: {value} cm²</Text>;
-              })}
-            </View>
-          ))}
+        )}
+        <View style={styles.primaryAction}>
+          <Button title="+ Add entry" onPress={addEntry} />
         </View>
-      )}
-      <View style={styles.primaryAction}>
-        <Button title="+ Add entry" onPress={addEntry} />
-      </View>
-      <View style={styles.primaryAction}>
-        <Button title="Export ▾" variant="secondary" onPress={openExport} />
-      </View>
-      {feedback !== "" && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: c.text }]}>{feedback}</Text>}
-      <Modal
-        visible={exportOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setExportOpen(false)}
-        onDismiss={() => {
-          const format = pendingExport.current;
-          pendingExport.current = null;
-          if (format) void exportSheet(format);
-        }}
-      >
-        <View style={styles.modalOverlay}>
-          <View role="dialog" aria-label="Export sheet" style={[styles.modal, { backgroundColor: c.surface }]}>
-            <Text style={[styles.sectionTitle, { color: c.text }]}>Export sheet</Text>
-            <View style={[styles.folderRow, { borderColor: c.border }]}>
-              <View style={styles.folderText}>
-                <Text style={[styles.note, { color: c.muted }]}>Save to</Text>
-                <Text numberOfLines={2} style={[styles.note, { color: c.text, fontWeight: "600" }]}>
-                  {exportFolder ?? "Not set · you'll choose a folder on first export"}
-                </Text>
+        <View style={styles.primaryAction}>
+          <Button title="Export ▾" variant="secondary" onPress={openExport} />
+        </View>
+        {feedback !== "" && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: c.text }]}>{feedback}</Text>}
+        <Modal
+          visible={exportOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setExportOpen(false)}
+          onDismiss={() => {
+            const format = pendingExport.current;
+            pendingExport.current = null;
+            if (format) void exportSheet(format);
+          }}
+        >
+          <View style={styles.modalOverlay}>
+            <View role="dialog" aria-label="Export sheet" style={[styles.modal, { backgroundColor: c.surface }]}>
+              <Text style={[styles.sectionTitle, { color: c.text }]}>Export sheet</Text>
+              <View style={[styles.folderRow, { borderColor: c.border }]}>
+                <View style={styles.folderText}>
+                  <Text style={[styles.note, { color: c.muted }]}>Save to</Text>
+                  <Text numberOfLines={2} style={[styles.note, { color: c.text, fontWeight: "600" }]}>
+                    {exportFolder ?? "Not set · you'll choose a folder on first export"}
+                  </Text>
+                </View>
+                {canChooseExportFolder && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={exportFolder ? `Change export folder, currently ${exportFolder}` : "Choose export folder"}
+                    onPress={changeFolder}
+                    style={styles.folderChange}
+                  >
+                    <Text style={[styles.note, { color: c.accent, fontWeight: "600" }]}>{exportFolder ? "Change" : "Choose"}</Text>
+                  </Pressable>
+                )}
               </View>
-              {canChooseExportFolder && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={exportFolder ? `Change export folder, currently ${exportFolder}` : "Choose export folder"}
-                  onPress={changeFolder}
-                  style={styles.folderChange}
-                >
-                  <Text style={[styles.note, { color: c.accent, fontWeight: "600" }]}>{exportFolder ? "Change" : "Choose"}</Text>
-                </Pressable>
-              )}
+              <Text style={[styles.note, { color: c.muted }]}>Choose a file format.</Text>
+              <Button title="Excel (.xlsx)" onPress={() => chooseFormat("xlsx")} />
+              <Button title="CSV (.csv)" variant="secondary" onPress={() => chooseFormat("csv")} />
+              <Pressable accessibilityRole="button" onPress={() => setExportOpen(false)} style={styles.modalCancel}>
+                <Text style={[styles.note, { color: c.text, fontWeight: "600" }]}>Cancel</Text>
+              </Pressable>
             </View>
-            <Text style={[styles.note, { color: c.muted }]}>Choose a file format.</Text>
-            <Button title="Excel (.xlsx)" onPress={() => chooseFormat("xlsx")} />
-            <Button title="CSV (.csv)" variant="secondary" onPress={() => chooseFormat("csv")} />
-            <Pressable accessibilityRole="button" onPress={() => setExportOpen(false)} style={styles.modalCancel}>
-              <Text style={[styles.note, { color: c.text, fontWeight: "600" }]}>Cancel</Text>
+          </View>
+        </Modal>
+      </ScrollView>
+
+      {pendingUndo && (
+        <View
+          style={[
+            styles.undoToast,
+            {
+              backgroundColor: c.surface,
+              borderColor: c.border,
+            },
+          ]}
+          accessibilityLiveRegion="polite"
+        >
+          <View style={styles.undoToastContent}>
+            <View style={styles.undoToastText}>
+              <Text style={[styles.undoToastTitle, { color: c.text }]}>
+                Tree {pendingUndo.snapshot.entryIndex + 1} deleted
+              </Text>
+              <Text style={[styles.note, { color: c.muted }]}>
+                You can undo this action within {secondsRemaining}s.
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Undo tree deletion"
+              onPress={undoDelete}
+              style={styles.undoButton}
+            >
+              <Text style={[styles.undoButtonText, { color: c.accent }]}>
+                UNDO
+              </Text>
             </Pressable>
           </View>
+          <View style={styles.undoProgressBackground}>
+            <View
+              style={[
+                styles.undoProgress,
+                {
+                  width: `${(secondsRemaining / 10) * 100}%`,
+                  backgroundColor: c.accent,
+                },
+              ]}
+            />
+          </View>
         </View>
-      </Modal>
-    </ScrollView>
+      )}
+    </View>
   );
 }
 
@@ -402,4 +529,55 @@ const styles = StyleSheet.create({
   empty: { width: "100%", maxWidth: 520, alignSelf: "center", alignItems: "center", gap: 12 },
   emptyTitle: { fontSize: 24, fontWeight: "700" },
   emptyNote: { textAlign: "center" },
+  undoToast: {
+    position: "absolute",
+    bottom: 16,
+    left: 16,
+    right: 16,
+    maxWidth: 600,
+    alignSelf: "center",
+    borderWidth: 1,
+    borderRadius: 12,
+    overflow: "hidden",
+    elevation: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+  },
+  undoToastContent: {
+    minHeight: 76,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  undoToastText: {
+    flex: 1,
+    gap: 4,
+  },
+  undoToastTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  undoButton: {
+    minHeight: 44,
+    minWidth: 64,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  undoButtonText: {
+    fontSize: 14,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+  },
+  undoProgressBackground: {
+    height: 3,
+    backgroundColor: "rgba(128,128,128,0.2)",
+  },
+  undoProgress: {
+    height: 3,
+  },
 });
